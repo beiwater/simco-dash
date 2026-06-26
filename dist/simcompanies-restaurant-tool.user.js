@@ -67,6 +67,20 @@
       listeners.push(listener);
     });
   }
+  function waitForAuthData(timeout = 1500) {
+    if (captured.authData) return Promise.resolve(captured.authData);
+    return new Promise((resolve) => {
+      const timer2 = setTimeout(() => resolve(captured.authData), timeout);
+      const listener = () => {
+        if (!captured.authData) return;
+        clearTimeout(timer2);
+        const index = listeners.indexOf(listener);
+        if (index >= 0) listeners.splice(index, 1);
+        resolve(captured.authData);
+      };
+      listeners.push(listener);
+    });
+  }
   function remember(url, data) {
     const path = String(url);
     if (path.includes("/api/v2/companies/me/buildings/")) captured.buildings = data;
@@ -487,7 +501,7 @@
     }
   }
   async function collectRestaurantData(options = {}) {
-    var _a, _b, _c;
+    var _a, _b;
     const errors = [];
     const skipped = [];
     const downloadedAtUtc = (/* @__PURE__ */ new Date()).toISOString();
@@ -501,7 +515,7 @@
     const allRestaurantRuns = buildingId || !finalBuildings ? {} : await fetchAllRestaurantRuns(finalBuildings, before.allRestaurantRuns, errors);
     const finalRestaurantRuns = restaurantRuns || after.restaurantRuns || [];
     let resourceQualities = {};
-    const capturedAuth = (_a = after.authData) != null ? _a : before.authData;
+    const capturedAuth = await waitForAuthData();
     if (buildingId && Array.isArray(capturedAuth) && Array.isArray(finalBuildings)) {
       const myBuilding = finalBuildings.find((b) => String(b.id) === String(buildingId));
       const rp = myBuilding == null ? void 0 : myBuilding.restaurantProperties;
@@ -517,7 +531,7 @@
           for (const item of capturedAuth) {
             if (!kinds.has(item.kind)) continue;
             if (!batchesByKind[item.kind]) batchesByKind[item.kind] = [];
-            batchesByKind[item.kind].push({ quality: (_b = item.quality) != null ? _b : 0, blocked: (_c = item.blocked) != null ? _c : false });
+            batchesByKind[item.kind].push({ quality: (_a = item.quality) != null ? _a : 0, blocked: (_b = item.blocked) != null ? _b : false });
           }
           for (const cat of ["saladBar", "mains", "drinks"]) {
             if (Array.isArray(rp[cat])) rp[cat].forEach((item) => {

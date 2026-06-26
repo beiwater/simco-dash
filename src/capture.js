@@ -38,6 +38,21 @@ export function waitForCapture(buildingId, timeout = 1500) {
     listeners.push(listener);
   });
 }
+
+export function waitForAuthData(timeout = 1500) {
+  if (captured.authData) return Promise.resolve(captured.authData);
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(captured.authData), timeout);
+    const listener = () => {
+      if (!captured.authData) return;
+      clearTimeout(timer);
+      const index = listeners.indexOf(listener);
+      if (index >= 0) listeners.splice(index, 1);
+      resolve(captured.authData);
+    };
+    listeners.push(listener);
+  });
+}
 function remember(url, data) {
   const path = String(url);
   if (path.includes("/api/v2/companies/me/buildings/")) captured.buildings = data;

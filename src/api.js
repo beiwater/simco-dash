@@ -1,4 +1,4 @@
-import { capturedSnapshot, waitForCapture } from "./capture.js";
+import { capturedSnapshot, waitForAuthData, waitForCapture } from "./capture.js";
 import { cleanRestaurantExport, restaurantBuildings } from "./clean.js";
 import { currentBuildingId, readPageSnapshot } from "./page.js";
 import { menuPresets } from "./presets.js";
@@ -51,9 +51,9 @@ export async function collectRestaurantData(options = {}) {
     : await fetchAllRestaurantRuns(finalBuildings, before.allRestaurantRuns, errors);
   const finalRestaurantRuns = restaurantRuns || after.restaurantRuns || [];
 
-  // Extract resource qualities from captured auth-data (game's own request to v3/companies/auth-data/)
+  // Wait for auth-data capture, then extract resource qualities
   let resourceQualities = {};
-  const capturedAuth = after.authData ?? before.authData;
+  const capturedAuth = await waitForAuthData();
   if (buildingId && Array.isArray(capturedAuth) && Array.isArray(finalBuildings)) {
     const myBuilding = finalBuildings.find((b) => String(b.id) === String(buildingId));
     const rp = myBuilding?.restaurantProperties;
