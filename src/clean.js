@@ -1,10 +1,24 @@
 import { runProfit } from "./runs.js";
 
 export function cleanRestaurantExport(raw, debug = false) {
+  const resourceQualities = raw.resourceQualities || {};
   const restaurants = restaurantBuildings(raw.buildings, raw.allRestaurantRuns);
   const target = raw.buildingId
     ? restaurants.find((restaurant) => String(restaurant.buildingId) === String(raw.buildingId))
     : null;
+
+  // Attach numeric quality to the target restaurant's menu items
+  if (target?.menu && Object.keys(resourceQualities).length) {
+    for (const cat of ["saladBar", "mains", "drinks"]) {
+      if (!Array.isArray(target.menu[cat])) continue;
+      target.menu[cat].forEach((item) => {
+        const key = `${item.kind}-${item.serving}`;
+        const q = resourceQualities[key];
+        if (q != null) item.quality = q;
+      });
+    }
+  }
+
   const previousRuns = cleanRuns(raw.restaurantRuns);
   const latestRun = previousRuns[0] || null;
   const base = {
@@ -98,12 +112,11 @@ function cleanMenu(props) {
 }
 function cleanMenuItem(item) {
   if (item && typeof item === "object") {
-    /** serving IS the quality (e.g. "TOP", "BOTTOM", "STANDARD") */
     const rawServing = item.serving ?? null;
     return {
       kind: item.kind ?? item.resource ?? item.id ?? null,
       serving: rawServing,
-      quality: item.quality ?? item.rating ?? rawServing,
+      quality: null, // set later by cleanRestaurantExport from warehouse data
     };
   }
   return { kind: item, serving: null, quality: null };

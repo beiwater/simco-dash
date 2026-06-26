@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SimCompanies Restaurant Tool
 // @namespace    https://www.simcompanies.com/
-// @version      0.1.11
+// @version      0.1.12
 // @description  Preview and download current SimCompanies restaurant API data.
 // @match        https://www.simcompanies.com/*
 // @run-at       document-start
@@ -220,8 +220,19 @@
 
   // src/clean.js
   function cleanRestaurantExport(raw, debug = false) {
+    const resourceQualities = raw.resourceQualities || {};
     const restaurants = restaurantBuildings(raw.buildings, raw.allRestaurantRuns);
     const target = raw.buildingId ? restaurants.find((restaurant) => String(restaurant.buildingId) === String(raw.buildingId)) : null;
+    if ((target == null ? void 0 : target.menu) && Object.keys(resourceQualities).length) {
+      for (const cat of ["saladBar", "mains", "drinks"]) {
+        if (!Array.isArray(target.menu[cat])) continue;
+        target.menu[cat].forEach((item) => {
+          const key = `${item.kind}-${item.serving}`;
+          const q = resourceQualities[key];
+          if (q != null) item.quality = q;
+        });
+      }
+    }
     const previousRuns = cleanRuns(raw.restaurantRuns);
     const latestRun = previousRuns[0] || null;
     const base = {
@@ -301,13 +312,14 @@
     return Object.keys(menu).length ? menu : null;
   }
   function cleanMenuItem(item) {
-    var _a, _b, _c, _d, _e, _f;
+    var _a, _b, _c, _d;
     if (item && typeof item === "object") {
       const rawServing = (_a = item.serving) != null ? _a : null;
       return {
         kind: (_d = (_c = (_b = item.kind) != null ? _b : item.resource) != null ? _c : item.id) != null ? _d : null,
         serving: rawServing,
-        quality: (_f = (_e = item.quality) != null ? _e : item.rating) != null ? _f : rawServing
+        quality: null
+        // set later by cleanRestaurantExport from warehouse data
       };
     }
     return { kind: item, serving: null, quality: null };
@@ -484,6 +496,30 @@
     const finalBuildings = buildings || after.buildings;
     const allRestaurantRuns = buildingId || !finalBuildings ? {} : await fetchAllRestaurantRuns(finalBuildings, before.allRestaurantRuns, errors);
     const finalRestaurantRuns = restaurantRuns || after.restaurantRuns || [];
+    let resourceQualities = {};
+    if (buildingId && Array.isArray(finalBuildings)) {
+      const myBuilding = finalBuildings.find((b) => String(b.id) === String(buildingId));
+      const rp = myBuilding == null ? void 0 : myBuilding.restaurantProperties;
+      if (rp) {
+        const kinds = /* @__PURE__ */ new Set();
+        for (const cat of ["saladBar", "mains", "drinks"]) {
+          if (Array.isArray(rp[cat])) rp[cat].forEach((item) => {
+            if (item.kind != null) kinds.add(item.kind);
+          });
+        }
+        if (kinds.size) {
+          const rawBatches = await fetchResourceQualities([...kinds], errors);
+          for (const cat of ["saladBar", "mains", "drinks"]) {
+            if (Array.isArray(rp[cat])) rp[cat].forEach((item) => {
+              if (item.kind == null) return;
+              const key = `${item.kind}-${item.serving}`;
+              resourceQualities[key] = computeEffectiveQuality(rawBatches[item.kind], item.serving);
+            });
+          }
+          saveQualitySnapshot(buildingId, resourceQualities);
+        }
+      }
+    }
     const raw = {
       downloadedAtUtc,
       pageUrl: location.href,
@@ -494,7 +530,8 @@
       menuPresets: menuPresets(),
       pageSnapshot,
       errors: errors.filter((error) => !isRecoveredError(error, finalBuildings, finalRestaurantRuns)),
-      skipped
+      skipped,
+      resourceQualities
     };
     return cleanRestaurantExport(raw, options.debug);
   }
@@ -511,6 +548,53 @@
     if (buildings && error.url === "/api/v2/companies/me/buildings/") return true;
     if (restaurantRuns.length && error.url.includes("/restaurant-runs/")) return true;
     return false;
+  }
+  var QUALITY_SNAPSHOT_KEY = "scRestaurantQualitySnapshots";
+  async function fetchResourceQualities(kinds, errors) {
+    const result = {};
+    const unique = [...new Set(kinds.filter((k) => k != null))];
+    await Promise.all(unique.map(async (kind) => {
+      const batches = await getJson(`/api/v3/resources/${kind}/`, errors);
+      if (!Array.isArray(batches)) return;
+      result[kind] = batches.map((b) => {
+        var _a, _b;
+        return {
+          quality: (_a = b.quality) != null ? _a : 0,
+          blocked: (_b = b.blocked) != null ? _b : false
+        };
+      });
+    }));
+    return result;
+  }
+  function computeEffectiveQuality(batches, serving) {
+    if (!(batches == null ? void 0 : batches.length)) return null;
+    const unblocked = batches.filter((b) => !b.blocked);
+    if (!unblocked.length) return null;
+    const qs = unblocked.map((b) => b.quality);
+    if (serving === "TOP") return Math.max(...qs);
+    if (serving === "BOTTOM") return Math.min(...qs);
+    qs.sort((a, b) => a - b);
+    return qs[Math.floor(qs.length / 2)];
+  }
+  function saveQualitySnapshot(buildingId, menuItemQualities) {
+    const list = loadQualitySnapshots();
+    list.unshift({
+      buildingId: String(buildingId),
+      capturedAtUtc: (/* @__PURE__ */ new Date()).toISOString(),
+      qualities: menuItemQualities
+    });
+    if (list.length > 100) list.length = 100;
+    try {
+      localStorage.setItem(QUALITY_SNAPSHOT_KEY, JSON.stringify(list));
+    } catch (_) {
+    }
+  }
+  function loadQualitySnapshots() {
+    try {
+      return JSON.parse(localStorage.getItem(QUALITY_SNAPSHOT_KEY) || "[]");
+    } catch (_) {
+      return [];
+    }
   }
 
   // src/download.js

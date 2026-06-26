@@ -5,7 +5,7 @@ const outfile = "dist/simcompanies-restaurant-tool-alpha.user.js";
 const banner = `// ==UserScript==
 // @name         SimCompanies Restaurant Tool Alpha
 // @namespace    https://www.simcompanies.com/
-// @version      0.1.11-alpha
+// @version      0.1.12-alpha
 // @description  Preview and download current SimCompanies restaurant API data.
 // @match        https://www.simcompanies.com/*
 // @run-at       document-start

@@ -51,6 +51,29 @@ export async function collectRestaurantData(options = {}) {
     : await fetchAllRestaurantRuns(finalBuildings, before.allRestaurantRuns, errors);
   const finalRestaurantRuns = restaurantRuns || after.restaurantRuns || [];
 
+  let resourceQualities = {};
+  if (buildingId && Array.isArray(finalBuildings)) {
+    const myBuilding = finalBuildings.find((b) => String(b.id) === String(buildingId));
+    const rp = myBuilding?.restaurantProperties;
+    if (rp) {
+      const kinds = new Set();
+      for (const cat of ["saladBar", "mains", "drinks"]) {
+        if (Array.isArray(rp[cat])) rp[cat].forEach((item) => { if (item.kind != null) kinds.add(item.kind); });
+      }
+      if (kinds.size) {
+        const rawBatches = await fetchResourceQualities([...kinds], errors);
+        for (const cat of ["saladBar", "mains", "drinks"]) {
+          if (Array.isArray(rp[cat])) rp[cat].forEach((item) => {
+            if (item.kind == null) return;
+            const key = `${item.kind}-${item.serving}`;
+            resourceQualities[key] = computeEffectiveQuality(rawBatches[item.kind], item.serving);
+          });
+        }
+        saveQualitySnapshot(buildingId, resourceQualities);
+      }
+    }
+  }
+
   const raw = {
     downloadedAtUtc,
     pageUrl: location.href,
@@ -62,6 +85,7 @@ export async function collectRestaurantData(options = {}) {
     pageSnapshot,
     errors: errors.filter((error) => !isRecoveredError(error, finalBuildings, finalRestaurantRuns)),
     skipped,
+    resourceQualities,
   };
 
   return cleanRestaurantExport(raw, options.debug);
@@ -81,4 +105,59 @@ function isRecoveredError(error, buildings, restaurantRuns) {
   if (buildings && error.url === "/api/v2/companies/me/buildings/") return true;
   if (restaurantRuns.length && error.url.includes("/restaurant-runs/")) return true;
   return false;
+}
+
+const QUALITY_SNAPSHOT_KEY = "scRestaurantQualitySnapshots";
+
+export async function fetchResourceQualities(kinds, errors) {
+  const result = {};
+  const unique = [...new Set(kinds.filter((k) => k != null))];
+  await Promise.all(unique.map(async (kind) => {
+    const batches = await getJson(`/api/v3/resources/${kind}/`, errors);
+    if (!Array.isArray(batches)) return;
+    result[kind] = batches.map((b) => ({
+      quality: b.quality ?? 0,
+      blocked: b.blocked ?? false,
+    }));
+  }));
+  return result;
+}
+
+export function computeEffectiveQuality(batches, serving) {
+  if (!batches?.length) return null;
+  const unblocked = batches.filter((b) => !b.blocked);
+  if (!unblocked.length) return null;
+  const qs = unblocked.map((b) => b.quality);
+  if (serving === "TOP") return Math.max(...qs);
+  if (serving === "BOTTOM") return Math.min(...qs);
+  qs.sort((a, b) => a - b);
+  return qs[Math.floor(qs.length / 2)];
+}
+
+export function saveQualitySnapshot(buildingId, menuItemQualities) {
+  const list = loadQualitySnapshots();
+  list.unshift({
+    buildingId: String(buildingId),
+    capturedAtUtc: new Date().toISOString(),
+    qualities: menuItemQualities,
+  });
+  if (list.length > 100) list.length = 100;
+  try { localStorage.setItem(QUALITY_SNAPSHOT_KEY, JSON.stringify(list)); } catch (_) {}
+}
+
+export function loadQualitySnapshots() {
+  try { return JSON.parse(localStorage.getItem(QUALITY_SNAPSHOT_KEY) || "[]"); } catch (_) { return []; }
+}
+
+export function findClosestQualitySnapshot(buildingId, targetDatetime) {
+  const list = loadQualitySnapshots().filter((s) => s.buildingId === String(buildingId));
+  if (!list.length) return null;
+  const SIX_HOURS = 6 * 60 * 60 * 1000;
+  let closest = null;
+  let minDiff = Infinity;
+  for (const snap of list) {
+    const diff = Math.abs(new Date(snap.capturedAtUtc) - new Date(targetDatetime));
+    if (diff < minDiff) { minDiff = diff; closest = snap; }
+  }
+  return minDiff <= SIX_HOURS ? closest : null;
 }
