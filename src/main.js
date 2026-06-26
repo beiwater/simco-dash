@@ -1,3 +1,4 @@
+import { startCapture } from "./capture.js";
 import { mountRestaurantTool } from "./ui.js";
 
 let timer = 0;
@@ -33,4 +34,5 @@ function watchPageChanges() {
   new MutationObserver(scheduleMount).observe(document.body, { childList: true, subtree: true });
 }
 
+startCapture();
 init();

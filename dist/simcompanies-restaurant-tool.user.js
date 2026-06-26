@@ -1,30 +1,112 @@
 // ==UserScript==
 // @name         SimCompanies Restaurant Tool
 // @namespace    https://www.simcompanies.com/
-// @version      0.1.1
+// @version      0.1.2
 // @description  Preview and download current SimCompanies restaurant API data.
 // @match        https://www.simcompanies.com/*
+// @run-at       document-start
 // @grant        none
 // ==/UserScript==
 
 (() => {
+  // src/capture.js
+  var captured = {
+    authData: null,
+    buildings: null,
+    restaurantRuns: /* @__PURE__ */ new Map()
+  };
+  var listeners = [];
+  function startCapture() {
+    hookFetch();
+    hookXhr();
+  }
+  function capturedSnapshot(buildingId) {
+    return {
+      authData: captured.authData,
+      buildings: captured.buildings,
+      restaurantRuns: buildingId ? captured.restaurantRuns.get(String(buildingId)) || null : null
+    };
+  }
+  function waitForCapture(buildingId, timeout = 1500) {
+    return new Promise((resolve) => {
+      const done = () => {
+        cleanup();
+        resolve(capturedSnapshot(buildingId));
+      };
+      const timer2 = setTimeout(done, timeout);
+      const listener = () => {
+        const snap = capturedSnapshot(buildingId);
+        if (snap.authData || snap.buildings || snap.restaurantRuns) done();
+      };
+      const cleanup = () => {
+        clearTimeout(timer2);
+        const index = listeners.indexOf(listener);
+        if (index >= 0) listeners.splice(index, 1);
+      };
+      listeners.push(listener);
+    });
+  }
+  function remember(url, data) {
+    const path = String(url);
+    if (path.includes("/api/v3/companies/auth-data/")) captured.authData = data;
+    if (path.includes("/api/v2/companies/me/buildings/")) captured.buildings = data;
+    const match = path.match(/\/api\/v2\/companies\/buildings\/(\d+)\/restaurant-runs\//);
+    if (match) captured.restaurantRuns.set(match[1], data);
+    listeners.slice().forEach((listener) => listener());
+  }
+  async function rememberResponse(url, response) {
+    var _a;
+    if (!(response == null ? void 0 : response.ok)) return;
+    const type = ((_a = response.headers) == null ? void 0 : _a.get("content-type")) || "";
+    if (!type.includes("json")) return;
+    try {
+      remember(url, await response.clone().json());
+    } catch (_) {
+    }
+  }
+  function hookFetch() {
+    const original = window.fetch;
+    if (original.__scRestaurantCapture) return;
+    window.fetch = async function(input, init2) {
+      const url = typeof input === "string" ? input : (input == null ? void 0 : input.url) || "";
+      const response = await original.call(this, input, init2);
+      rememberResponse(url, response);
+      return response;
+    };
+    window.fetch.__scRestaurantCapture = true;
+  }
+  function hookXhr() {
+    const Original = window.XMLHttpRequest;
+    if (Original.__scRestaurantCapture) return;
+    function CapturedXhr() {
+      const xhr = new Original();
+      let url = "";
+      const open = xhr.open;
+      xhr.open = function(_method, requestUrl, ...args) {
+        url = String(requestUrl || "");
+        return open.call(xhr, _method, requestUrl, ...args);
+      };
+      xhr.addEventListener("load", () => {
+        const type = xhr.getResponseHeader("content-type") || "";
+        if (xhr.status !== 200 || !type.includes("json")) return;
+        try {
+          remember(url, JSON.parse(xhr.responseText));
+        } catch (_) {
+        }
+      });
+      return xhr;
+    }
+    CapturedXhr.prototype = Original.prototype;
+    CapturedXhr.__scRestaurantCapture = true;
+    window.XMLHttpRequest = CapturedXhr;
+  }
+
   // src/page.js
   var SELECTORS = {
     panel: "#page > div > div > div > div.col-md-9.col-sm-8 > div > div > div > div:nth-child(2)",
     summary: "#page > div > div > div > div.col-md-9.col-sm-8 > div > div > div > div:nth-child(2) > div.row > div:nth-child(1)",
     chart: "#page > div > div > div > div.col-md-9.col-sm-8 > div > div > div > div:nth-child(2) > div.row > div:nth-child(2) > div > div > div:nth-child(1) > canvas"
   };
-  function findInlineMount(doc) {
-    const restaurantPanel = doc.querySelector(SELECTORS.panel);
-    if (restaurantPanel == null ? void 0 : restaurantPanel.parentElement) {
-      return { target: restaurantPanel, method: "before" };
-    }
-    const mainColumn = doc.querySelector("#page .col-md-9.col-sm-8") || doc.querySelector("#page");
-    if (mainColumn) {
-      return { target: mainColumn, method: "prepend" };
-    }
-    return { target: doc.body, method: "prepend" };
-  }
   function currentBuildingId(pathname) {
     var _a, _b;
     return (_b = (_a = pathname.match(/\/b\/(\d+)\//)) == null ? void 0 : _a[1]) != null ? _b : null;
@@ -77,20 +159,31 @@
     const downloadedAtUtc = (/* @__PURE__ */ new Date()).toISOString();
     const buildingId = currentBuildingId(location.pathname);
     const pageSnapshot = readPageSnapshot(document);
-    const authData = await getJson("/api/v3/companies/auth-data/", errors);
-    const buildings = await getJson("/api/v2/companies/me/buildings/", errors);
-    const restaurantRuns = buildingId ? await getJson(`/api/v2/companies/buildings/${buildingId}/restaurant-runs/`, errors) : (skipped.push({ name: "restaurantRuns", reason: "missing buildingId" }), []);
+    const before = capturedSnapshot(buildingId);
+    const authData = before.authData || await getJson("/api/v3/companies/auth-data/", errors);
+    const buildings = before.buildings || await getJson("/api/v2/companies/me/buildings/", errors);
+    const restaurantRuns = buildingId ? before.restaurantRuns || await getJson(`/api/v2/companies/buildings/${buildingId}/restaurant-runs/`, errors) : (skipped.push({ name: "restaurantRuns", reason: "missing buildingId" }), []);
+    const after = authData && buildings && (restaurantRuns || !buildingId) ? capturedSnapshot(buildingId) : await waitForCapture(buildingId);
+    const finalAuthData = authData || after.authData;
+    const finalBuildings = buildings || after.buildings;
+    const finalRestaurantRuns = restaurantRuns || after.restaurantRuns || [];
     return {
       downloadedAtUtc,
       pageUrl: location.href,
       buildingId,
-      authData,
-      buildings,
-      restaurantRuns,
+      authData: finalAuthData,
+      buildings: finalBuildings,
+      restaurantRuns: finalRestaurantRuns,
       pageSnapshot,
-      errors,
+      errors: errors.filter((error) => !isRecoveredError(error, finalAuthData, finalBuildings, finalRestaurantRuns)),
       skipped
     };
+  }
+  function isRecoveredError(error, authData, buildings, restaurantRuns) {
+    if (authData && error.url === "/api/v3/companies/auth-data/") return true;
+    if (buildings && error.url === "/api/v2/companies/me/buildings/") return true;
+    if (restaurantRuns.length && error.url.includes("/restaurant-runs/")) return true;
+    return false;
   }
 
   // src/download.js
@@ -132,17 +225,13 @@
 
   // src/ui.js
   var rootId = "sc-restaurant-tool";
-  var inlineId = "sc-restaurant-tool-inline";
   function mountRestaurantTool() {
     addStyles();
-    if (document.getElementById(rootId)) {
-      mountInlineCard();
-      return;
-    }
+    if (document.getElementById(rootId)) return;
     const root = document.createElement("div");
     root.id = rootId;
     root.innerHTML = `
-    <button class="sc-rt-toggle" type="button">\u9910\u9986\u6570\u636E</button>
+    <button class="sc-rt-toggle" type="button" title="\u9910\u9986\u6570\u636E">SC</button>
     <section class="sc-rt-panel" hidden>
       <header>
         <strong>\u9910\u9986\u6570\u636E</strong>
@@ -157,7 +246,6 @@
     </section>
   `;
     document.body.appendChild(root);
-    mountInlineCard();
     const toggle = root.querySelector(".sc-rt-toggle");
     const panel = root.querySelector(".sc-rt-panel");
     const close = root.querySelector(".sc-rt-close");
@@ -181,48 +269,6 @@
       downloadJson(latest);
       status.textContent = "\u5DF2\u4E0B\u8F7D JSON";
     });
-  }
-  function mountInlineCard() {
-    const existing = document.getElementById(inlineId);
-    if ((existing == null ? void 0 : existing.dataset.path) === location.pathname && existing.isConnected) return;
-    existing == null ? void 0 : existing.remove();
-    const card = document.createElement("section");
-    card.id = inlineId;
-    card.className = "sc-rt-inline";
-    card.dataset.path = location.pathname;
-    card.innerHTML = cardHtml("\u9875\u9762\u5DE5\u5177");
-    const mount = findInlineMount(document);
-    if (mount.method === "before") mount.target.before(card);
-    else mount.target.prepend(card);
-    bindCard(card);
-  }
-  function bindCard(card) {
-    const refresh = card.querySelector(".sc-rt-refresh");
-    const download = card.querySelector(".sc-rt-download");
-    const status = card.querySelector(".sc-rt-status");
-    const body = card.querySelector(".sc-rt-body");
-    let latest = null;
-    status.textContent = `\u5EFA\u7B51 ${currentBuildingId(location.pathname) || "\u65E0"} \xB7 \u7B49\u5F85\u5237\u65B0`;
-    refresh.addEventListener("click", async () => {
-      latest = await withBusy(refresh, status, "\u5237\u65B0\u4E2D...", collectRestaurantData);
-      renderPreview(body, status, latest);
-    });
-    download.addEventListener("click", async () => {
-      latest || (latest = await withBusy(download, status, "\u4E0B\u8F7D\u524D\u5237\u65B0\u4E2D...", collectRestaurantData));
-      downloadJson(latest);
-      status.textContent = "\u5DF2\u4E0B\u8F7D JSON";
-    });
-  }
-  function cardHtml(title) {
-    return `
-    <header><strong>SimCompanies ${title}</strong></header>
-    <div class="sc-rt-actions">
-      <button class="sc-rt-refresh" type="button">\u5237\u65B0\u9884\u89C8</button>
-      <button class="sc-rt-download" type="button">\u4E0B\u8F7D JSON</button>
-    </div>
-    <div class="sc-rt-status">\u7B49\u5F85\u5237\u65B0</div>
-    <div class="sc-rt-body"></div>
-  `;
   }
   async function withBusy(button, status, text, fn) {
     const oldText = button.textContent;
@@ -268,10 +314,10 @@
     style.id = "sc-rt-style";
     style.textContent = `
     #sc-restaurant-tool{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-size:13px}
-    .sc-rt-toggle{position:fixed;right:16px;bottom:72px;z-index:2147483647;padding:10px 14px;border:0;border-radius:6px;background:#1677ff;color:#fff;font-weight:700;box-shadow:0 2px 10px rgba(0,0,0,.25);cursor:pointer}
-    .sc-rt-panel{position:fixed;right:16px;bottom:120px;z-index:2147483647;width:min(560px,calc(100vw - 32px));max-height:min(680px,calc(100vh - 144px));overflow:auto;background:#fff;color:#1f2937;border:1px solid #d1d5db;border-radius:8px;box-shadow:0 12px 32px rgba(0,0,0,.28)}
-    .sc-rt-inline{margin:0 0 12px;padding:0;background:#fff;color:#1f2937;border:1px solid #d1d5db;border-radius:8px;box-shadow:0 2px 10px rgba(0,0,0,.12);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-size:13px}
-    .sc-rt-panel header,.sc-rt-inline header{display:flex;align-items:center;justify-content:space-between;padding:10px 12px;border-bottom:1px solid #e5e7eb}
+    .sc-rt-toggle{position:fixed;right:18px;bottom:76px;z-index:2147483647;width:44px;height:44px;border:0;border-radius:50%;background:#1f2937;color:#fff;font-weight:700;box-shadow:0 4px 14px rgba(0,0,0,.22);cursor:pointer;opacity:.78}
+    .sc-rt-toggle:hover{opacity:1}
+    .sc-rt-panel{position:fixed;right:18px;bottom:130px;z-index:2147483647;width:min(520px,calc(100vw - 36px));max-height:min(620px,calc(100vh - 154px));overflow:auto;background:#fff;color:#1f2937;border:1px solid #d1d5db;border-radius:8px;box-shadow:0 12px 32px rgba(0,0,0,.24)}
+    .sc-rt-panel header{display:flex;align-items:center;justify-content:space-between;padding:10px 12px;border-bottom:1px solid #e5e7eb}
     .sc-rt-close{border:0;background:transparent;font-size:16px;cursor:pointer;color:#6b7280}
     .sc-rt-actions{display:flex;gap:8px;padding:10px 12px}
     .sc-rt-actions button{padding:7px 10px;border:1px solid #cbd5e1;border-radius:6px;background:#f8fafc;cursor:pointer}
@@ -314,5 +360,6 @@
     window.addEventListener("popstate", scheduleMount);
     new MutationObserver(scheduleMount).observe(document.body, { childList: true, subtree: true });
   }
+  startCapture();
   init();
 })();

@@ -1,23 +1,18 @@
 import { collectRestaurantData } from "./api.js";
 import { downloadJson } from "./download.js";
-import { currentBuildingId, findInlineMount } from "./page.js";
 import { previewRuns } from "./runs.js";
 
 const rootId = "sc-restaurant-tool";
-const inlineId = "sc-restaurant-tool-inline";
 
 export function mountRestaurantTool() {
   addStyles();
 
-  if (document.getElementById(rootId)) {
-    mountInlineCard();
-    return;
-  }
+  if (document.getElementById(rootId)) return;
 
   const root = document.createElement("div");
   root.id = rootId;
   root.innerHTML = `
-    <button class="sc-rt-toggle" type="button">餐馆数据</button>
+    <button class="sc-rt-toggle" type="button" title="餐馆数据">SC</button>
     <section class="sc-rt-panel" hidden>
       <header>
         <strong>餐馆数据</strong>
@@ -32,7 +27,6 @@ export function mountRestaurantTool() {
     </section>
   `;
   document.body.appendChild(root);
-  mountInlineCard();
 
   const toggle = root.querySelector(".sc-rt-toggle");
   const panel = root.querySelector(".sc-rt-panel");
@@ -58,55 +52,6 @@ export function mountRestaurantTool() {
     downloadJson(latest);
     status.textContent = "已下载 JSON";
   });
-}
-
-function mountInlineCard() {
-  const existing = document.getElementById(inlineId);
-  if (existing?.dataset.path === location.pathname && existing.isConnected) return;
-  existing?.remove();
-
-  const card = document.createElement("section");
-  card.id = inlineId;
-  card.className = "sc-rt-inline";
-  card.dataset.path = location.pathname;
-  card.innerHTML = cardHtml("页面工具");
-
-  const mount = findInlineMount(document);
-  if (mount.method === "before") mount.target.before(card);
-  else mount.target.prepend(card);
-
-  bindCard(card);
-}
-
-function bindCard(card) {
-  const refresh = card.querySelector(".sc-rt-refresh");
-  const download = card.querySelector(".sc-rt-download");
-  const status = card.querySelector(".sc-rt-status");
-  const body = card.querySelector(".sc-rt-body");
-  let latest = null;
-
-  status.textContent = `建筑 ${currentBuildingId(location.pathname) || "无"} · 等待刷新`;
-  refresh.addEventListener("click", async () => {
-    latest = await withBusy(refresh, status, "刷新中...", collectRestaurantData);
-    renderPreview(body, status, latest);
-  });
-  download.addEventListener("click", async () => {
-    latest ||= await withBusy(download, status, "下载前刷新中...", collectRestaurantData);
-    downloadJson(latest);
-    status.textContent = "已下载 JSON";
-  });
-}
-
-function cardHtml(title) {
-  return `
-    <header><strong>SimCompanies ${title}</strong></header>
-    <div class="sc-rt-actions">
-      <button class="sc-rt-refresh" type="button">刷新预览</button>
-      <button class="sc-rt-download" type="button">下载 JSON</button>
-    </div>
-    <div class="sc-rt-status">等待刷新</div>
-    <div class="sc-rt-body"></div>
-  `;
 }
 
 async function withBusy(button, status, text, fn) {
@@ -164,10 +109,10 @@ function addStyles() {
   style.id = "sc-rt-style";
   style.textContent = `
     #sc-restaurant-tool{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-size:13px}
-    .sc-rt-toggle{position:fixed;right:16px;bottom:72px;z-index:2147483647;padding:10px 14px;border:0;border-radius:6px;background:#1677ff;color:#fff;font-weight:700;box-shadow:0 2px 10px rgba(0,0,0,.25);cursor:pointer}
-    .sc-rt-panel{position:fixed;right:16px;bottom:120px;z-index:2147483647;width:min(560px,calc(100vw - 32px));max-height:min(680px,calc(100vh - 144px));overflow:auto;background:#fff;color:#1f2937;border:1px solid #d1d5db;border-radius:8px;box-shadow:0 12px 32px rgba(0,0,0,.28)}
-    .sc-rt-inline{margin:0 0 12px;padding:0;background:#fff;color:#1f2937;border:1px solid #d1d5db;border-radius:8px;box-shadow:0 2px 10px rgba(0,0,0,.12);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-size:13px}
-    .sc-rt-panel header,.sc-rt-inline header{display:flex;align-items:center;justify-content:space-between;padding:10px 12px;border-bottom:1px solid #e5e7eb}
+    .sc-rt-toggle{position:fixed;right:18px;bottom:76px;z-index:2147483647;width:44px;height:44px;border:0;border-radius:50%;background:#1f2937;color:#fff;font-weight:700;box-shadow:0 4px 14px rgba(0,0,0,.22);cursor:pointer;opacity:.78}
+    .sc-rt-toggle:hover{opacity:1}
+    .sc-rt-panel{position:fixed;right:18px;bottom:130px;z-index:2147483647;width:min(520px,calc(100vw - 36px));max-height:min(620px,calc(100vh - 154px));overflow:auto;background:#fff;color:#1f2937;border:1px solid #d1d5db;border-radius:8px;box-shadow:0 12px 32px rgba(0,0,0,.24)}
+    .sc-rt-panel header{display:flex;align-items:center;justify-content:space-between;padding:10px 12px;border-bottom:1px solid #e5e7eb}
     .sc-rt-close{border:0;background:transparent;font-size:16px;cursor:pointer;color:#6b7280}
     .sc-rt-actions{display:flex;gap:8px;padding:10px 12px}
     .sc-rt-actions button{padding:7px 10px;border:1px solid #cbd5e1;border-radius:6px;background:#f8fafc;cursor:pointer}
