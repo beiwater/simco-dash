@@ -1,0 +1,126 @@
+import { collectRestaurantData } from "./api.js";
+import { downloadJson } from "./download.js";
+import { previewRuns } from "./runs.js";
+
+const rootId = "sc-restaurant-tool";
+
+export function mountRestaurantTool() {
+  if (document.getElementById(rootId)) return;
+
+  const root = document.createElement("div");
+  root.id = rootId;
+  root.innerHTML = `
+    <button class="sc-rt-toggle" type="button">餐馆数据</button>
+    <section class="sc-rt-panel" hidden>
+      <header>
+        <strong>餐馆数据</strong>
+        <button class="sc-rt-close" type="button" aria-label="Close">x</button>
+      </header>
+      <div class="sc-rt-actions">
+        <button class="sc-rt-refresh" type="button">刷新预览</button>
+        <button class="sc-rt-download" type="button">下载 JSON</button>
+      </div>
+      <div class="sc-rt-status">尚未刷新</div>
+      <div class="sc-rt-body"></div>
+    </section>
+  `;
+  document.body.appendChild(root);
+  addStyles();
+
+  const toggle = root.querySelector(".sc-rt-toggle");
+  const panel = root.querySelector(".sc-rt-panel");
+  const close = root.querySelector(".sc-rt-close");
+  const refresh = root.querySelector(".sc-rt-refresh");
+  const download = root.querySelector(".sc-rt-download");
+  const status = root.querySelector(".sc-rt-status");
+  const body = root.querySelector(".sc-rt-body");
+  let latest = null;
+
+  toggle.addEventListener("click", () => {
+    panel.hidden = !panel.hidden;
+  });
+  close.addEventListener("click", () => {
+    panel.hidden = true;
+  });
+  refresh.addEventListener("click", async () => {
+    latest = await withBusy(refresh, status, "刷新中...", collectRestaurantData);
+    renderPreview(body, status, latest);
+  });
+  download.addEventListener("click", async () => {
+    latest ||= await withBusy(download, status, "下载前刷新中...", collectRestaurantData);
+    downloadJson(latest);
+    status.textContent = "已下载 JSON";
+  });
+}
+
+async function withBusy(button, status, text, fn) {
+  const oldText = button.textContent;
+  button.disabled = true;
+  button.textContent = text;
+  status.textContent = text;
+  try {
+    return await fn();
+  } finally {
+    button.disabled = false;
+    button.textContent = oldText;
+  }
+}
+
+function renderPreview(body, status, data) {
+  const rows = previewRuns(data.restaurantRuns);
+  const skipped = data.skipped.map((item) => `${item.name}: ${item.reason}`).join("; ");
+  const errors = data.errors.map((item) => `${item.url} ${item.status}`).join("; ");
+  status.textContent = `建筑 ${data.buildingId || "无"} · ${data.downloadedAtUtc}`;
+  body.innerHTML = `
+    <div class="sc-rt-meta">
+      <div>Runs: ${Array.isArray(data.restaurantRuns) ? data.restaurantRuns.length : 0}</div>
+      ${skipped ? `<div>跳过: ${escapeHtml(skipped)}</div>` : ""}
+      ${errors ? `<div class="sc-rt-error">错误: ${escapeHtml(errors)}</div>` : ""}
+      ${data.pageSnapshot?.summary?.text ? `<p>${escapeHtml(data.pageSnapshot.summary.text.slice(0, 220))}</p>` : ""}
+    </div>
+    <table>
+      <thead><tr><th>时间</th><th>评分</th><th>上座</th><th>收入</th><th>利润</th></tr></thead>
+      <tbody>
+        ${
+          rows.length
+            ? rows
+                .map(
+                  (row) =>
+                    `<tr><td>${escapeHtml(row.datetime)}</td><td>${escapeHtml(row.rating)}</td><td>${escapeHtml(row.occupancy)}</td><td>${escapeHtml(row.revenue)}</td><td>${escapeHtml(row.profit)}</td></tr>`,
+                )
+                .join("")
+            : `<tr><td colspan="5">没有 restaurant runs 数据</td></tr>`
+        }
+      </tbody>
+    </table>
+  `;
+}
+
+function escapeHtml(value) {
+  return String(value).replace(/[&<>"']/g, (char) => (
+    { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]
+  ));
+}
+
+function addStyles() {
+  if (document.getElementById("sc-rt-style")) return;
+  const style = document.createElement("style");
+  style.id = "sc-rt-style";
+  style.textContent = `
+    #sc-restaurant-tool{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-size:13px}
+    .sc-rt-toggle{position:fixed;right:16px;bottom:72px;z-index:2147483647;padding:10px 14px;border:0;border-radius:6px;background:#1677ff;color:#fff;font-weight:700;box-shadow:0 2px 10px rgba(0,0,0,.25);cursor:pointer}
+    .sc-rt-panel{position:fixed;right:16px;bottom:120px;z-index:2147483647;width:min(560px,calc(100vw - 32px));max-height:min(680px,calc(100vh - 144px));overflow:auto;background:#fff;color:#1f2937;border:1px solid #d1d5db;border-radius:8px;box-shadow:0 12px 32px rgba(0,0,0,.28)}
+    .sc-rt-panel header{display:flex;align-items:center;justify-content:space-between;padding:10px 12px;border-bottom:1px solid #e5e7eb}
+    .sc-rt-close{border:0;background:transparent;font-size:16px;cursor:pointer;color:#6b7280}
+    .sc-rt-actions{display:flex;gap:8px;padding:10px 12px}
+    .sc-rt-actions button{padding:7px 10px;border:1px solid #cbd5e1;border-radius:6px;background:#f8fafc;cursor:pointer}
+    .sc-rt-actions button:disabled{opacity:.6;cursor:default}
+    .sc-rt-status,.sc-rt-meta{padding:0 12px 10px;color:#4b5563}
+    .sc-rt-error{color:#b91c1c}
+    .sc-rt-meta p{margin:8px 0 0;line-height:1.4}
+    .sc-rt-body table{width:100%;border-collapse:collapse}
+    .sc-rt-body th,.sc-rt-body td{padding:7px 8px;border-top:1px solid #e5e7eb;text-align:left;vertical-align:top}
+    .sc-rt-body th{font-weight:700;background:#f9fafb}
+  `;
+  document.head.appendChild(style);
+}
