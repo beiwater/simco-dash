@@ -26,6 +26,7 @@ export function mountRestaurantTool() {
       <div class="sc-rt-actions">
         <button class="sc-rt-refresh" type="button">刷新预览</button>
         <button class="sc-rt-download" type="button">下载 JSON</button>
+        <label class="sc-rt-debug"><input class="sc-rt-debug-input" type="checkbox"> debug</label>
       </div>
       <div class="sc-rt-status">尚未刷新</div>
       <div class="sc-rt-body"></div>
@@ -41,6 +42,7 @@ export function mountRestaurantTool() {
   const download = root.querySelector(".sc-rt-download");
   const status = root.querySelector(".sc-rt-status");
   const body = root.querySelector(".sc-rt-body");
+  const debug = root.querySelector(".sc-rt-debug-input");
   let latest = null;
   let dragged = false;
 
@@ -55,11 +57,11 @@ export function mountRestaurantTool() {
     panel.hidden = true;
   });
   refresh.addEventListener("click", async () => {
-    latest = await withBusy(refresh, status, "刷新中...", collectRestaurantData);
+    latest = await withBusy(refresh, status, "刷新中...", () => collectRestaurantData({ debug: debug.checked }));
     renderPreview(body, status, latest);
   });
   download.addEventListener("click", async () => {
-    latest ||= await withBusy(download, status, "下载前刷新中...", collectRestaurantData);
+    latest ||= await withBusy(download, status, "下载前刷新中...", () => collectRestaurantData({ debug: debug.checked }));
     downloadJson(latest);
     status.textContent = "已下载 JSON";
   });
@@ -86,6 +88,7 @@ function mountInlinePanel() {
     <div class="sc-rt-actions">
       <button class="sc-rt-refresh" type="button">刷新预览</button>
       <button class="sc-rt-download" type="button">下载 JSON</button>
+      <label class="sc-rt-debug"><input class="sc-rt-debug-input" type="checkbox"> debug</label>
     </div>
     <div class="sc-rt-status">建筑 ${currentBuildingId(location.pathname)} · 等待刷新</div>
     <div class="sc-rt-body"></div>
@@ -102,14 +105,15 @@ function bindTool(root) {
   const download = root.querySelector(".sc-rt-download");
   const status = root.querySelector(".sc-rt-status");
   const body = root.querySelector(".sc-rt-body");
+  const debug = root.querySelector(".sc-rt-debug-input");
   let latest = null;
 
   refresh.addEventListener("click", async () => {
-    latest = await withBusy(refresh, status, "刷新中...", collectRestaurantData);
+    latest = await withBusy(refresh, status, "刷新中...", () => collectRestaurantData({ debug: debug.checked }));
     renderPreview(body, status, latest);
   });
   download.addEventListener("click", async () => {
-    latest ||= await withBusy(download, status, "下载前刷新中...", collectRestaurantData);
+    latest ||= await withBusy(download, status, "下载前刷新中...", () => collectRestaurantData({ debug: debug.checked }));
     downloadJson(latest);
     status.textContent = "已下载 JSON";
   });
@@ -129,16 +133,21 @@ async function withBusy(button, status, text, fn) {
 }
 
 function renderPreview(body, status, data) {
-  const rows = previewRuns(data.restaurantRuns);
+  const runs = data.previousRuns || [];
+  const rows = previewRuns(runs);
   const skipped = data.skipped.map((item) => `${item.name}: ${item.reason}`).join("; ");
   const errors = data.errors.map((item) => `${item.url} ${item.status}`).join("; ");
-  status.textContent = `建筑 ${data.buildingId || "无"} · ${data.downloadedAtUtc}`;
+  status.textContent = `${data.meta.mode === "building" ? `建筑 ${data.meta.buildingId}` : "全部餐厅"} · ${data.meta.generatedAtUtc}`;
+  if (data.meta.mode === "all-restaurants") {
+    body.innerHTML = renderRestaurantList(data, skipped, errors);
+    return;
+  }
   body.innerHTML = `
     <div class="sc-rt-meta">
-      <div>Runs: ${Array.isArray(data.restaurantRuns) ? data.restaurantRuns.length : 0}</div>
+      <div>Runs: ${runs.length}</div>
       ${skipped ? `<div>跳过: ${escapeHtml(skipped)}</div>` : ""}
       ${errors ? `<div class="sc-rt-error">错误: ${escapeHtml(errors)}</div>` : ""}
-      ${data.pageSnapshot?.summary?.text ? `<p>${escapeHtml(data.pageSnapshot.summary.text.slice(0, 220))}</p>` : ""}
+      ${data.targetRestaurant ? `<p>${escapeHtml(data.targetRestaurant.name)} · size ${escapeHtml(data.targetRestaurant.size)} · menu ${escapeHtml(data.targetRestaurant.menuPrice)}</p>` : ""}
     </div>
     <table>
       <thead><tr><th>时间</th><th>评分</th><th>上座</th><th>菜单</th><th>成本</th><th>收入</th><th>利润</th></tr></thead>
@@ -160,6 +169,26 @@ function renderPreview(body, status, data) {
   body.querySelectorAll(".sc-rt-run").forEach((row) => {
     row.addEventListener("click", () => showRunDetail(body, rows[Number(row.dataset.run)]));
   });
+}
+
+function renderRestaurantList(data, skipped, errors) {
+  return `
+    <div class="sc-rt-meta">
+      <div>餐厅: ${data.restaurants.length}</div>
+      ${skipped ? `<div>跳过: ${escapeHtml(skipped)}</div>` : ""}
+      ${errors ? `<div class="sc-rt-error">错误: ${escapeHtml(errors)}</div>` : ""}
+    </div>
+    <table>
+      <thead><tr><th>ID</th><th>名称</th><th>规模</th><th>类型</th><th>评分</th><th>菜单</th><th>上座</th></tr></thead>
+      <tbody>
+        ${
+          data.restaurants.length
+            ? data.restaurants.map((restaurant) => `<tr><td>${escapeHtml(restaurant.buildingId)}</td><td>${escapeHtml(restaurant.name)}</td><td>${escapeHtml(restaurant.size)}</td><td>${restaurant.isLuxury ? "豪华" : "经济"}</td><td>${escapeHtml(restaurant.rating)}</td><td>${escapeHtml(restaurant.menuPrice)}</td><td>${escapeHtml(restaurant.occupancy)}</td></tr>`).join("")
+            : `<tr><td colspan="7">没有餐厅数据</td></tr>`
+        }
+      </tbody>
+    </table>
+  `;
 }
 
 function showRunDetail(body, row) {
@@ -225,6 +254,7 @@ function addStyles() {
     .sc-rt-panel header,.sc-rt-inline header{display:flex;align-items:center;justify-content:space-between;padding:10px 12px;border-bottom:1px solid #e5e7eb}
     .sc-rt-close{border:0;background:transparent;font-size:16px;cursor:pointer;color:#6b7280}
     .sc-rt-actions{display:flex;gap:8px;padding:10px 12px}
+    .sc-rt-debug{display:flex;align-items:center;gap:4px;color:#6b7280;font-size:12px}
     .sc-rt-actions button{padding:7px 10px;border:1px solid #cbd5e1;border-radius:6px;background:#f8fafc;cursor:pointer}
     .sc-rt-actions button:disabled{opacity:.6;cursor:default}
     .sc-rt-status,.sc-rt-meta{padding:0 12px 10px;color:#4b5563}

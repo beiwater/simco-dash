@@ -4,7 +4,7 @@ export function utcFileStamp(date) {
 
 export function downloadJson(data) {
   const stamp = utcFileStamp(new Date());
-  const id = data.buildingId || "no-building";
+  const id = data.meta?.buildingId || data.meta?.mode || "restaurants";
   const blob = new Blob([JSON.stringify(data)]);
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");

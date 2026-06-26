@@ -1,4 +1,5 @@
 import { capturedSnapshot, waitForCapture } from "./capture.js";
+import { cleanRestaurantExport } from "./clean.js";
 import { currentBuildingId, readPageSnapshot } from "./page.js";
 
 export async function getJson(path, errors) {
@@ -28,7 +29,7 @@ export async function getJson(path, errors) {
   }
 }
 
-export async function collectRestaurantData() {
+export async function collectRestaurantData(options = {}) {
   const errors = [];
   const skipped = [];
   const downloadedAtUtc = new Date().toISOString();
@@ -36,33 +37,31 @@ export async function collectRestaurantData() {
   const pageSnapshot = readPageSnapshot(document);
   const before = capturedSnapshot(buildingId);
 
-  const authData = before.authData || await getJson("/api/v3/companies/auth-data/", errors);
   const buildings = before.buildings || await getJson("/api/v2/companies/me/buildings/", errors);
   const restaurantRuns = buildingId
     ? before.restaurantRuns || await getJson(`/api/v2/companies/buildings/${buildingId}/restaurant-runs/`, errors)
     : (skipped.push({ name: "restaurantRuns", reason: "missing buildingId" }), []);
-  const after = authData && buildings && (restaurantRuns || !buildingId)
+  const after = buildings && (restaurantRuns || !buildingId)
     ? capturedSnapshot(buildingId)
     : await waitForCapture(buildingId);
-  const finalAuthData = authData || after.authData;
   const finalBuildings = buildings || after.buildings;
   const finalRestaurantRuns = restaurantRuns || after.restaurantRuns || [];
 
-  return {
+  const raw = {
     downloadedAtUtc,
     pageUrl: location.href,
     buildingId,
-    authData: finalAuthData,
     buildings: finalBuildings,
     restaurantRuns: finalRestaurantRuns,
     pageSnapshot,
-    errors: errors.filter((error) => !isRecoveredError(error, finalAuthData, finalBuildings, finalRestaurantRuns)),
+    errors: errors.filter((error) => !isRecoveredError(error, finalBuildings, finalRestaurantRuns)),
     skipped,
   };
+
+  return cleanRestaurantExport(raw, options.debug);
 }
 
-function isRecoveredError(error, authData, buildings, restaurantRuns) {
-  if (authData && error.url === "/api/v3/companies/auth-data/") return true;
+function isRecoveredError(error, buildings, restaurantRuns) {
   if (buildings && error.url === "/api/v2/companies/me/buildings/") return true;
   if (restaurantRuns.length && error.url.includes("/restaurant-runs/")) return true;
   return false;

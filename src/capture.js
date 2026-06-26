@@ -1,5 +1,4 @@
 const captured = {
-  authData: null,
   buildings: null,
   restaurantRuns: new Map(),
 };
@@ -13,9 +12,9 @@ export function startCapture() {
 
 export function capturedSnapshot(buildingId) {
   return {
-    authData: captured.authData,
     buildings: captured.buildings,
     restaurantRuns: buildingId ? captured.restaurantRuns.get(String(buildingId)) || null : null,
+    allRestaurantRuns: Object.fromEntries(captured.restaurantRuns),
   };
 }
 
@@ -28,7 +27,7 @@ export function waitForCapture(buildingId, timeout = 1500) {
     const timer = setTimeout(done, timeout);
     const listener = () => {
       const snap = capturedSnapshot(buildingId);
-      if (snap.authData || snap.buildings || snap.restaurantRuns) done();
+      if (snap.buildings || snap.restaurantRuns) done();
     };
     const cleanup = () => {
       clearTimeout(timer);
@@ -41,7 +40,6 @@ export function waitForCapture(buildingId, timeout = 1500) {
 
 function remember(url, data) {
   const path = String(url);
-  if (path.includes("/api/v3/companies/auth-data/")) captured.authData = data;
   if (path.includes("/api/v2/companies/me/buildings/")) captured.buildings = data;
 
   const match = path.match(/\/api\/v2\/companies\/buildings\/(\d+)\/restaurant-runs\//);

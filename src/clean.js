@@ -1,0 +1,116 @@
+import { runProfit } from "./runs.js";
+
+export function cleanRestaurantExport(raw, debug = false) {
+  const restaurants = restaurantBuildings(raw.buildings);
+  const target = raw.buildingId
+    ? restaurants.find((restaurant) => String(restaurant.buildingId) === String(raw.buildingId))
+    : null;
+  const previousRuns = cleanRuns(raw.restaurantRuns);
+  const latestRun = previousRuns[0] || null;
+  const base = {
+    meta: {
+      generatedAtUtc: raw.downloadedAtUtc,
+      source: "simcompanies",
+      pageUrl: raw.pageUrl,
+      buildingId: raw.buildingId || null,
+      mode: raw.buildingId ? "building" : "all-restaurants",
+    },
+    summary: summaryFor(raw.buildingId ? target : null, previousRuns, restaurants),
+    errors: raw.errors,
+    skipped: raw.skipped,
+  };
+
+  const clean = raw.buildingId
+    ? { ...base, targetRestaurant: target, latestRun, previousRuns }
+    : { ...base, restaurants };
+
+  if (debug) {
+    clean.debugRaw = {
+      buildings: raw.buildings,
+      restaurantRuns: raw.restaurantRuns,
+      pageSnapshot: raw.pageSnapshot,
+    };
+  }
+
+  return clean;
+}
+
+export function restaurantBuildings(buildings) {
+  return (Array.isArray(buildings) ? buildings : [])
+    .filter((building) => building?.restaurantProperties || building?.kind === "r")
+    .map(cleanRestaurant)
+    .filter(Boolean);
+}
+
+function cleanRestaurant(building) {
+  const props = building.restaurantProperties || {};
+  const menuPrice = props.menuPrice ?? building.menuPrice ?? null;
+  return {
+    buildingId: building.id ?? null,
+    name: building.name || building.kind || "餐馆",
+    size: building.size ?? null,
+    isLuxury: props.isLuxury ?? null,
+    rating: props.rating ?? null,
+    occupancy: props.occupancy ?? null,
+    menuPrice,
+    goodService: props.goodService ?? null,
+    keepOpen: props.keepOpen ?? null,
+    menu: cleanMenu(props),
+  };
+}
+
+function cleanMenu(props) {
+  const menu = {};
+  for (const key of ["saladBar", "mains", "drinks"]) {
+    if (Array.isArray(props[key])) menu[key] = props[key].map(cleanMenuItem);
+  }
+  return Object.keys(menu).length ? menu : null;
+}
+
+function cleanMenuItem(item) {
+  if (item && typeof item === "object") {
+    return {
+      kind: item.kind ?? item.resource ?? item.id ?? null,
+      serving: item.serving ?? item.quality ?? item.rating ?? null,
+    };
+  }
+  return { kind: item, serving: null };
+}
+
+function cleanRuns(runs) {
+  return (Array.isArray(runs) ? runs : []).map((run) => ({
+    datetime: run.datetime || null,
+    rating: run.rating ?? null,
+    cogs: run.cogs ?? null,
+    wages: run.wages ?? null,
+    resolved: run.resolved ?? null,
+    menuPrice: run.menuPrice ?? null,
+    buildingSize: run.buildingSize ?? null,
+    buildingIsLuxury: run.buildingIsLuxury ?? null,
+    occupancy: run.occupancy ?? null,
+    revenue: run.revenue ?? null,
+    profit: run.profit ?? runProfit(run),
+    newRating: run.newRating ?? null,
+    review: run.review || null,
+  }));
+}
+
+function summaryFor(targetRestaurant, runs, restaurants) {
+  const latest = runs[0] || {};
+  return targetRestaurant
+    ? {
+        restaurantType: targetRestaurant.isLuxury ? "luxury" : "economy",
+        size: targetRestaurant.size,
+        menuPrice: targetRestaurant.menuPrice,
+        currentRating: targetRestaurant.rating ?? latest.newRating ?? latest.rating ?? null,
+        lastOccupancy: latest.occupancy ?? targetRestaurant.occupancy ?? null,
+        lastRevenue: latest.revenue ?? null,
+        lastProfit: latest.profit ?? null,
+        currentCycleCogs: latest.cogs ?? null,
+        currentCycleWages: latest.wages ?? null,
+      }
+    : {
+        restaurantCount: restaurants.length,
+        luxuryCount: restaurants.filter((restaurant) => restaurant.isLuxury).length,
+      };
+}

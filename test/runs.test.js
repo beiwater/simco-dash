@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { cleanRestaurantExport } from "../src/clean.js";
 import { currentBuildingId } from "../src/page.js";
 import { previewRuns, runProfit } from "../src/runs.js";
 
@@ -31,4 +32,24 @@ test("previews restaurant runs with computed profit", () => {
 test("built userscript avoids parser-fragile modern operators", () => {
   const code = readFileSync(new URL("../dist/simcompanies-restaurant-tool.user.js", import.meta.url), "utf8");
   assert.equal(/\?\.|\?\?|\|\|=/.test(code), false);
+});
+
+test("clean export omits auth data and keeps only restaurants on home pages", () => {
+  const clean = cleanRestaurantExport({
+    downloadedAtUtc: "now",
+    pageUrl: "https://www.simcompanies.com/",
+    buildingId: null,
+    buildings: [
+      { id: 1, kind: "p", name: "Park", size: 1 },
+      { id: 2, kind: "r", name: "Restaurant", size: 6, restaurantProperties: { menuPrice: 65, rating: 5 } },
+    ],
+    restaurantRuns: [],
+    pageSnapshot: {},
+    errors: [],
+    skipped: [],
+  });
+  assert.equal(clean.meta.mode, "all-restaurants");
+  assert.equal(clean.restaurants.length, 1);
+  assert.equal("authData" in clean, false);
+  assert.equal("debugRaw" in clean, false);
 });

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SimCompanies Restaurant Tool
 // @namespace    https://www.simcompanies.com/
-// @version      0.1.3
+// @version      0.1.4
 // @description  Preview and download current SimCompanies restaurant API data.
 // @match        https://www.simcompanies.com/*
 // @run-at       document-start
@@ -9,9 +9,28 @@
 // ==/UserScript==
 
 (() => {
+  var __defProp = Object.defineProperty;
+  var __defProps = Object.defineProperties;
+  var __getOwnPropDescs = Object.getOwnPropertyDescriptors;
+  var __getOwnPropSymbols = Object.getOwnPropertySymbols;
+  var __hasOwnProp = Object.prototype.hasOwnProperty;
+  var __propIsEnum = Object.prototype.propertyIsEnumerable;
+  var __defNormalProp = (obj, key, value) => key in obj ? __defProp(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+  var __spreadValues = (a, b) => {
+    for (var prop in b || (b = {}))
+      if (__hasOwnProp.call(b, prop))
+        __defNormalProp(a, prop, b[prop]);
+    if (__getOwnPropSymbols)
+      for (var prop of __getOwnPropSymbols(b)) {
+        if (__propIsEnum.call(b, prop))
+          __defNormalProp(a, prop, b[prop]);
+      }
+    return a;
+  };
+  var __spreadProps = (a, b) => __defProps(a, __getOwnPropDescs(b));
+
   // src/capture.js
   var captured = {
-    authData: null,
     buildings: null,
     restaurantRuns: /* @__PURE__ */ new Map()
   };
@@ -22,9 +41,9 @@
   }
   function capturedSnapshot(buildingId) {
     return {
-      authData: captured.authData,
       buildings: captured.buildings,
-      restaurantRuns: buildingId ? captured.restaurantRuns.get(String(buildingId)) || null : null
+      restaurantRuns: buildingId ? captured.restaurantRuns.get(String(buildingId)) || null : null,
+      allRestaurantRuns: Object.fromEntries(captured.restaurantRuns)
     };
   }
   function waitForCapture(buildingId, timeout = 1500) {
@@ -36,7 +55,7 @@
       const timer2 = setTimeout(done, timeout);
       const listener = () => {
         const snap = capturedSnapshot(buildingId);
-        if (snap.authData || snap.buildings || snap.restaurantRuns) done();
+        if (snap.buildings || snap.restaurantRuns) done();
       };
       const cleanup = () => {
         clearTimeout(timer2);
@@ -48,7 +67,6 @@
   }
   function remember(url, data) {
     const path = String(url);
-    if (path.includes("/api/v3/companies/auth-data/")) captured.authData = data;
     if (path.includes("/api/v2/companies/me/buildings/")) captured.buildings = data;
     const match = path.match(/\/api\/v2\/companies\/buildings\/(\d+)\/restaurant-runs\//);
     if (match) captured.restaurantRuns.set(match[1], data);
@@ -99,6 +117,136 @@
     CapturedXhr.prototype = Original.prototype;
     CapturedXhr.__scRestaurantCapture = true;
     window.XMLHttpRequest = CapturedXhr;
+  }
+
+  // src/runs.js
+  var money = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
+  function runProfit(run) {
+    if (run.profit != null) return run.profit;
+    if (run.revenue == null) return "";
+    return Number(run.revenue || 0) - Number(run.cogs || 0) - Number(run.wages || 0);
+  }
+  function previewRuns(runs, limit = 8) {
+    return (Array.isArray(runs) ? runs : []).slice(0, limit).map((run, index) => {
+      var _a, _b, _c, _d;
+      return {
+        index,
+        raw: run,
+        datetime: run.datetime || "",
+        rating: (_b = (_a = run.newRating) != null ? _a : run.rating) != null ? _b : "",
+        occupancy: (_c = run.occupancy) != null ? _c : "",
+        menuPrice: (_d = run.menuPrice) != null ? _d : "",
+        cogs: run.cogs == null ? "" : `$${money.format(run.cogs)}`,
+        wages: run.wages == null ? "" : `$${money.format(run.wages)}`,
+        revenue: run.revenue == null ? "" : `$${money.format(run.revenue)}`,
+        profit: runProfit(run) === "" ? "" : `$${money.format(runProfit(run))}`,
+        review: run.review || ""
+      };
+    });
+  }
+
+  // src/clean.js
+  function cleanRestaurantExport(raw, debug = false) {
+    const restaurants = restaurantBuildings(raw.buildings);
+    const target = raw.buildingId ? restaurants.find((restaurant) => String(restaurant.buildingId) === String(raw.buildingId)) : null;
+    const previousRuns = cleanRuns(raw.restaurantRuns);
+    const latestRun = previousRuns[0] || null;
+    const base = {
+      meta: {
+        generatedAtUtc: raw.downloadedAtUtc,
+        source: "simcompanies",
+        pageUrl: raw.pageUrl,
+        buildingId: raw.buildingId || null,
+        mode: raw.buildingId ? "building" : "all-restaurants"
+      },
+      summary: summaryFor(raw.buildingId ? target : null, previousRuns, restaurants),
+      errors: raw.errors,
+      skipped: raw.skipped
+    };
+    const clean = raw.buildingId ? __spreadProps(__spreadValues({}, base), { targetRestaurant: target, latestRun, previousRuns }) : __spreadProps(__spreadValues({}, base), { restaurants });
+    if (debug) {
+      clean.debugRaw = {
+        buildings: raw.buildings,
+        restaurantRuns: raw.restaurantRuns,
+        pageSnapshot: raw.pageSnapshot
+      };
+    }
+    return clean;
+  }
+  function restaurantBuildings(buildings) {
+    return (Array.isArray(buildings) ? buildings : []).filter((building) => (building == null ? void 0 : building.restaurantProperties) || (building == null ? void 0 : building.kind) === "r").map(cleanRestaurant).filter(Boolean);
+  }
+  function cleanRestaurant(building) {
+    var _a, _b, _c, _d, _e, _f, _g, _h, _i;
+    const props = building.restaurantProperties || {};
+    const menuPrice = (_b = (_a = props.menuPrice) != null ? _a : building.menuPrice) != null ? _b : null;
+    return {
+      buildingId: (_c = building.id) != null ? _c : null,
+      name: building.name || building.kind || "\u9910\u9986",
+      size: (_d = building.size) != null ? _d : null,
+      isLuxury: (_e = props.isLuxury) != null ? _e : null,
+      rating: (_f = props.rating) != null ? _f : null,
+      occupancy: (_g = props.occupancy) != null ? _g : null,
+      menuPrice,
+      goodService: (_h = props.goodService) != null ? _h : null,
+      keepOpen: (_i = props.keepOpen) != null ? _i : null,
+      menu: cleanMenu(props)
+    };
+  }
+  function cleanMenu(props) {
+    const menu = {};
+    for (const key of ["saladBar", "mains", "drinks"]) {
+      if (Array.isArray(props[key])) menu[key] = props[key].map(cleanMenuItem);
+    }
+    return Object.keys(menu).length ? menu : null;
+  }
+  function cleanMenuItem(item) {
+    var _a, _b, _c, _d, _e, _f;
+    if (item && typeof item === "object") {
+      return {
+        kind: (_c = (_b = (_a = item.kind) != null ? _a : item.resource) != null ? _b : item.id) != null ? _c : null,
+        serving: (_f = (_e = (_d = item.serving) != null ? _d : item.quality) != null ? _e : item.rating) != null ? _f : null
+      };
+    }
+    return { kind: item, serving: null };
+  }
+  function cleanRuns(runs) {
+    return (Array.isArray(runs) ? runs : []).map((run) => {
+      var _a, _b, _c, _d, _e, _f, _g, _h, _i, _j, _k;
+      return {
+        datetime: run.datetime || null,
+        rating: (_a = run.rating) != null ? _a : null,
+        cogs: (_b = run.cogs) != null ? _b : null,
+        wages: (_c = run.wages) != null ? _c : null,
+        resolved: (_d = run.resolved) != null ? _d : null,
+        menuPrice: (_e = run.menuPrice) != null ? _e : null,
+        buildingSize: (_f = run.buildingSize) != null ? _f : null,
+        buildingIsLuxury: (_g = run.buildingIsLuxury) != null ? _g : null,
+        occupancy: (_h = run.occupancy) != null ? _h : null,
+        revenue: (_i = run.revenue) != null ? _i : null,
+        profit: (_j = run.profit) != null ? _j : runProfit(run),
+        newRating: (_k = run.newRating) != null ? _k : null,
+        review: run.review || null
+      };
+    });
+  }
+  function summaryFor(targetRestaurant, runs, restaurants) {
+    var _a, _b, _c, _d, _e, _f, _g, _h, _i;
+    const latest = runs[0] || {};
+    return targetRestaurant ? {
+      restaurantType: targetRestaurant.isLuxury ? "luxury" : "economy",
+      size: targetRestaurant.size,
+      menuPrice: targetRestaurant.menuPrice,
+      currentRating: (_c = (_b = (_a = targetRestaurant.rating) != null ? _a : latest.newRating) != null ? _b : latest.rating) != null ? _c : null,
+      lastOccupancy: (_e = (_d = latest.occupancy) != null ? _d : targetRestaurant.occupancy) != null ? _e : null,
+      lastRevenue: (_f = latest.revenue) != null ? _f : null,
+      lastProfit: (_g = latest.profit) != null ? _g : null,
+      currentCycleCogs: (_h = latest.cogs) != null ? _h : null,
+      currentCycleWages: (_i = latest.wages) != null ? _i : null
+    } : {
+      restaurantCount: restaurants.length,
+      luxuryCount: restaurants.filter((restaurant) => restaurant.isLuxury).length
+    };
   }
 
   // src/page.js
@@ -178,34 +326,31 @@
       return null;
     }
   }
-  async function collectRestaurantData() {
+  async function collectRestaurantData(options = {}) {
     const errors = [];
     const skipped = [];
     const downloadedAtUtc = (/* @__PURE__ */ new Date()).toISOString();
     const buildingId = currentBuildingId(location.pathname);
     const pageSnapshot = readPageSnapshot(document);
     const before = capturedSnapshot(buildingId);
-    const authData = before.authData || await getJson("/api/v3/companies/auth-data/", errors);
     const buildings = before.buildings || await getJson("/api/v2/companies/me/buildings/", errors);
     const restaurantRuns = buildingId ? before.restaurantRuns || await getJson(`/api/v2/companies/buildings/${buildingId}/restaurant-runs/`, errors) : (skipped.push({ name: "restaurantRuns", reason: "missing buildingId" }), []);
-    const after = authData && buildings && (restaurantRuns || !buildingId) ? capturedSnapshot(buildingId) : await waitForCapture(buildingId);
-    const finalAuthData = authData || after.authData;
+    const after = buildings && (restaurantRuns || !buildingId) ? capturedSnapshot(buildingId) : await waitForCapture(buildingId);
     const finalBuildings = buildings || after.buildings;
     const finalRestaurantRuns = restaurantRuns || after.restaurantRuns || [];
-    return {
+    const raw = {
       downloadedAtUtc,
       pageUrl: location.href,
       buildingId,
-      authData: finalAuthData,
       buildings: finalBuildings,
       restaurantRuns: finalRestaurantRuns,
       pageSnapshot,
-      errors: errors.filter((error) => !isRecoveredError(error, finalAuthData, finalBuildings, finalRestaurantRuns)),
+      errors: errors.filter((error) => !isRecoveredError(error, finalBuildings, finalRestaurantRuns)),
       skipped
     };
+    return cleanRestaurantExport(raw, options.debug);
   }
-  function isRecoveredError(error, authData, buildings, restaurantRuns) {
-    if (authData && error.url === "/api/v3/companies/auth-data/") return true;
+  function isRecoveredError(error, buildings, restaurantRuns) {
     if (buildings && error.url === "/api/v2/companies/me/buildings/") return true;
     if (restaurantRuns.length && error.url.includes("/restaurant-runs/")) return true;
     return false;
@@ -216,8 +361,9 @@
     return date.toISOString().replace(/[:.]/g, "-");
   }
   function downloadJson(data) {
+    var _a, _b;
     const stamp = utcFileStamp(/* @__PURE__ */ new Date());
-    const id = data.buildingId || "no-building";
+    const id = ((_a = data.meta) == null ? void 0 : _a.buildingId) || ((_b = data.meta) == null ? void 0 : _b.mode) || "restaurants";
     const blob = new Blob([JSON.stringify(data)]);
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
@@ -225,32 +371,6 @@
     link.download = `simcompanies-restaurant-${id}-${stamp}.json`;
     link.click();
     URL.revokeObjectURL(url);
-  }
-
-  // src/runs.js
-  var money = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
-  function runProfit(run) {
-    if (run.profit != null) return run.profit;
-    if (run.revenue == null) return "";
-    return Number(run.revenue || 0) - Number(run.cogs || 0) - Number(run.wages || 0);
-  }
-  function previewRuns(runs, limit = 8) {
-    return (Array.isArray(runs) ? runs : []).slice(0, limit).map((run, index) => {
-      var _a, _b, _c, _d;
-      return {
-        index,
-        raw: run,
-        datetime: run.datetime || "",
-        rating: (_b = (_a = run.newRating) != null ? _a : run.rating) != null ? _b : "",
-        occupancy: (_c = run.occupancy) != null ? _c : "",
-        menuPrice: (_d = run.menuPrice) != null ? _d : "",
-        cogs: run.cogs == null ? "" : `$${money.format(run.cogs)}`,
-        wages: run.wages == null ? "" : `$${money.format(run.wages)}`,
-        revenue: run.revenue == null ? "" : `$${money.format(run.revenue)}`,
-        profit: runProfit(run) === "" ? "" : `$${money.format(runProfit(run))}`,
-        review: run.review || ""
-      };
-    });
   }
 
   // src/ui.js
@@ -274,6 +394,7 @@
       <div class="sc-rt-actions">
         <button class="sc-rt-refresh" type="button">\u5237\u65B0\u9884\u89C8</button>
         <button class="sc-rt-download" type="button">\u4E0B\u8F7D JSON</button>
+        <label class="sc-rt-debug"><input class="sc-rt-debug-input" type="checkbox"> debug</label>
       </div>
       <div class="sc-rt-status">\u5C1A\u672A\u5237\u65B0</div>
       <div class="sc-rt-body"></div>
@@ -288,6 +409,7 @@
     const download = root.querySelector(".sc-rt-download");
     const status = root.querySelector(".sc-rt-status");
     const body = root.querySelector(".sc-rt-body");
+    const debug = root.querySelector(".sc-rt-debug-input");
     let latest = null;
     let dragged = false;
     toggle.addEventListener("click", () => {
@@ -301,11 +423,11 @@
       panel.hidden = true;
     });
     refresh.addEventListener("click", async () => {
-      latest = await withBusy(refresh, status, "\u5237\u65B0\u4E2D...", collectRestaurantData);
+      latest = await withBusy(refresh, status, "\u5237\u65B0\u4E2D...", () => collectRestaurantData({ debug: debug.checked }));
       renderPreview(body, status, latest);
     });
     download.addEventListener("click", async () => {
-      latest || (latest = await withBusy(download, status, "\u4E0B\u8F7D\u524D\u5237\u65B0\u4E2D...", collectRestaurantData));
+      latest || (latest = await withBusy(download, status, "\u4E0B\u8F7D\u524D\u5237\u65B0\u4E2D...", () => collectRestaurantData({ debug: debug.checked })));
       downloadJson(latest);
       status.textContent = "\u5DF2\u4E0B\u8F7D JSON";
     });
@@ -330,6 +452,7 @@
     <div class="sc-rt-actions">
       <button class="sc-rt-refresh" type="button">\u5237\u65B0\u9884\u89C8</button>
       <button class="sc-rt-download" type="button">\u4E0B\u8F7D JSON</button>
+      <label class="sc-rt-debug"><input class="sc-rt-debug-input" type="checkbox"> debug</label>
     </div>
     <div class="sc-rt-status">\u5EFA\u7B51 ${currentBuildingId(location.pathname)} \xB7 \u7B49\u5F85\u5237\u65B0</div>
     <div class="sc-rt-body"></div>
@@ -344,13 +467,14 @@
     const download = root.querySelector(".sc-rt-download");
     const status = root.querySelector(".sc-rt-status");
     const body = root.querySelector(".sc-rt-body");
+    const debug = root.querySelector(".sc-rt-debug-input");
     let latest = null;
     refresh.addEventListener("click", async () => {
-      latest = await withBusy(refresh, status, "\u5237\u65B0\u4E2D...", collectRestaurantData);
+      latest = await withBusy(refresh, status, "\u5237\u65B0\u4E2D...", () => collectRestaurantData({ debug: debug.checked }));
       renderPreview(body, status, latest);
     });
     download.addEventListener("click", async () => {
-      latest || (latest = await withBusy(download, status, "\u4E0B\u8F7D\u524D\u5237\u65B0\u4E2D...", collectRestaurantData));
+      latest || (latest = await withBusy(download, status, "\u4E0B\u8F7D\u524D\u5237\u65B0\u4E2D...", () => collectRestaurantData({ debug: debug.checked })));
       downloadJson(latest);
       status.textContent = "\u5DF2\u4E0B\u8F7D JSON";
     });
@@ -368,17 +492,21 @@
     }
   }
   function renderPreview(body, status, data) {
-    var _a, _b;
-    const rows = previewRuns(data.restaurantRuns);
+    const runs = data.previousRuns || [];
+    const rows = previewRuns(runs);
     const skipped = data.skipped.map((item) => `${item.name}: ${item.reason}`).join("; ");
     const errors = data.errors.map((item) => `${item.url} ${item.status}`).join("; ");
-    status.textContent = `\u5EFA\u7B51 ${data.buildingId || "\u65E0"} \xB7 ${data.downloadedAtUtc}`;
+    status.textContent = `${data.meta.mode === "building" ? `\u5EFA\u7B51 ${data.meta.buildingId}` : "\u5168\u90E8\u9910\u5385"} \xB7 ${data.meta.generatedAtUtc}`;
+    if (data.meta.mode === "all-restaurants") {
+      body.innerHTML = renderRestaurantList(data, skipped, errors);
+      return;
+    }
     body.innerHTML = `
     <div class="sc-rt-meta">
-      <div>Runs: ${Array.isArray(data.restaurantRuns) ? data.restaurantRuns.length : 0}</div>
+      <div>Runs: ${runs.length}</div>
       ${skipped ? `<div>\u8DF3\u8FC7: ${escapeHtml(skipped)}</div>` : ""}
       ${errors ? `<div class="sc-rt-error">\u9519\u8BEF: ${escapeHtml(errors)}</div>` : ""}
-      ${((_b = (_a = data.pageSnapshot) == null ? void 0 : _a.summary) == null ? void 0 : _b.text) ? `<p>${escapeHtml(data.pageSnapshot.summary.text.slice(0, 220))}</p>` : ""}
+      ${data.targetRestaurant ? `<p>${escapeHtml(data.targetRestaurant.name)} \xB7 size ${escapeHtml(data.targetRestaurant.size)} \xB7 menu ${escapeHtml(data.targetRestaurant.menuPrice)}</p>` : ""}
     </div>
     <table>
       <thead><tr><th>\u65F6\u95F4</th><th>\u8BC4\u5206</th><th>\u4E0A\u5EA7</th><th>\u83DC\u5355</th><th>\u6210\u672C</th><th>\u6536\u5165</th><th>\u5229\u6DA6</th></tr></thead>
@@ -393,6 +521,21 @@
     body.querySelectorAll(".sc-rt-run").forEach((row) => {
       row.addEventListener("click", () => showRunDetail(body, rows[Number(row.dataset.run)]));
     });
+  }
+  function renderRestaurantList(data, skipped, errors) {
+    return `
+    <div class="sc-rt-meta">
+      <div>\u9910\u5385: ${data.restaurants.length}</div>
+      ${skipped ? `<div>\u8DF3\u8FC7: ${escapeHtml(skipped)}</div>` : ""}
+      ${errors ? `<div class="sc-rt-error">\u9519\u8BEF: ${escapeHtml(errors)}</div>` : ""}
+    </div>
+    <table>
+      <thead><tr><th>ID</th><th>\u540D\u79F0</th><th>\u89C4\u6A21</th><th>\u7C7B\u578B</th><th>\u8BC4\u5206</th><th>\u83DC\u5355</th><th>\u4E0A\u5EA7</th></tr></thead>
+      <tbody>
+        ${data.restaurants.length ? data.restaurants.map((restaurant) => `<tr><td>${escapeHtml(restaurant.buildingId)}</td><td>${escapeHtml(restaurant.name)}</td><td>${escapeHtml(restaurant.size)}</td><td>${restaurant.isLuxury ? "\u8C6A\u534E" : "\u7ECF\u6D4E"}</td><td>${escapeHtml(restaurant.rating)}</td><td>${escapeHtml(restaurant.menuPrice)}</td><td>${escapeHtml(restaurant.occupancy)}</td></tr>`).join("") : `<tr><td colspan="7">\u6CA1\u6709\u9910\u5385\u6570\u636E</td></tr>`}
+      </tbody>
+    </table>
+  `;
   }
   function showRunDetail(body, row) {
     const detail = body.querySelector(".sc-rt-detail");
@@ -451,6 +594,7 @@
     .sc-rt-panel header,.sc-rt-inline header{display:flex;align-items:center;justify-content:space-between;padding:10px 12px;border-bottom:1px solid #e5e7eb}
     .sc-rt-close{border:0;background:transparent;font-size:16px;cursor:pointer;color:#6b7280}
     .sc-rt-actions{display:flex;gap:8px;padding:10px 12px}
+    .sc-rt-debug{display:flex;align-items:center;gap:4px;color:#6b7280;font-size:12px}
     .sc-rt-actions button{padding:7px 10px;border:1px solid #cbd5e1;border-radius:6px;background:#f8fafc;cursor:pointer}
     .sc-rt-actions button:disabled{opacity:.6;cursor:default}
     .sc-rt-status,.sc-rt-meta{padding:0 12px 10px;color:#4b5563}
