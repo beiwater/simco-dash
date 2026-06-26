@@ -1,6 +1,7 @@
 import { collectRestaurantData } from "./api.js";
 import { downloadJson } from "./download.js";
 import { currentBuildingId, findInlineMount, scrollToHistoricalRun } from "./page.js";
+import { deleteMenuPreset, menuPresets, saveMenuPreset } from "./presets.js";
 import { formatMoney, formatPercent, previewRuns, runSummary } from "./runs.js";
 
 const rootId = "sc-restaurant-tool";
@@ -149,6 +150,7 @@ function renderPreview(body, status, data) {
       ${errors ? `<div class="sc-rt-error">错误: ${escapeHtml(errors)}</div>` : ""}
       ${data.targetRestaurant ? `<p>${escapeHtml(data.targetRestaurant.name)} · size ${escapeHtml(data.targetRestaurant.size)} · menu ${escapeHtml(data.targetRestaurant.menuPrice)}</p>` : ""}
     </div>
+    ${renderPresetPanel(data)}
     <table>
       <thead><tr><th>时间</th><th>状态</th><th>评分</th><th>上座</th><th>菜单</th><th>COGS</th><th>工资</th><th>总成本</th><th>收入</th><th>利润</th><th>利润率</th></tr></thead>
       <tbody>
@@ -169,6 +171,7 @@ function renderPreview(body, status, data) {
   body.querySelectorAll(".sc-rt-run").forEach((row) => {
     row.addEventListener("click", () => showRunDetail(body, rows[Number(row.dataset.run)]));
   });
+  bindPresetPanel(body, data);
 }
 
 function renderRestaurantList(data, skipped, errors) {
@@ -189,6 +192,49 @@ function renderRestaurantList(data, skipped, errors) {
       </tbody>
     </table>
   `;
+}
+
+function renderPresetPanel(data) {
+  if (!data.targetRestaurant) return "";
+  const options = menuPresets()
+    .map((preset) => `<option value="${escapeHtml(preset.id)}">${escapeHtml(preset.name)}</option>`)
+    .join("");
+  return `
+    <div class="sc-rt-presets">
+      <input class="sc-rt-preset-name" placeholder="预设名">
+      <button class="sc-rt-save-preset" type="button">保存当前菜单</button>
+      <select class="sc-rt-preset-select"><option value="">选择预设</option>${options}</select>
+      <button class="sc-rt-delete-preset" type="button">删除</button>
+      <div class="sc-rt-preset-detail"></div>
+    </div>
+  `;
+}
+
+function bindPresetPanel(body, data) {
+  const save = body.querySelector(".sc-rt-save-preset");
+  if (!save) return;
+  const name = body.querySelector(".sc-rt-preset-name");
+  const select = body.querySelector(".sc-rt-preset-select");
+  const detail = body.querySelector(".sc-rt-preset-detail");
+  save.addEventListener("click", () => {
+    const preset = saveMenuPreset(name.value.trim(), data.targetRestaurant);
+    if (!preset) return;
+    detail.textContent = `已保存: ${preset.name}`;
+    renderPreview(body, body.closest("section").querySelector(".sc-rt-status"), { ...data, menuPresets: menuPresets() });
+  });
+  select.addEventListener("change", () => showPresetDetail(detail, select.value));
+  body.querySelector(".sc-rt-delete-preset").addEventListener("click", () => {
+    if (!select.value) return;
+    deleteMenuPreset(select.value);
+    renderPreview(body, body.closest("section").querySelector(".sc-rt-status"), { ...data, menuPresets: menuPresets() });
+  });
+}
+
+function showPresetDetail(detail, id) {
+  const preset = menuPresets().find((item) => item.id === id);
+  detail.innerHTML = preset
+    ? `菜单价 ${escapeHtml(preset.menuPrice)} · ${escapeHtml(preset.isLuxury ? "豪华" : "经济")} · 保存自 ${escapeHtml(preset.sourceBuildingId)}`
+    : "";
 }
 
 function renderRunSummary(runs) {
@@ -281,6 +327,9 @@ function addStyles() {
     .sc-rt-status,.sc-rt-meta{padding:0 12px 10px;color:#4b5563}
     .sc-rt-error{color:#b91c1c}
     .sc-rt-meta p{margin:8px 0 0;line-height:1.4}
+    .sc-rt-presets{display:flex;flex-wrap:wrap;gap:8px;padding:0 12px 10px;align-items:center}
+    .sc-rt-presets input,.sc-rt-presets select{padding:6px 8px;border:1px solid #cbd5e1;border-radius:6px}
+    .sc-rt-preset-detail{color:#4b5563;font-size:12px}
     .sc-rt-summary{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
     .sc-rt-summary span{padding:3px 7px;background:#f3f4f6;border-radius:999px}
     .sc-rt-body table{width:100%;border-collapse:collapse}

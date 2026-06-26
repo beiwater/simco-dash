@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SimCompanies Restaurant Tool
 // @namespace    https://www.simcompanies.com/
-// @version      0.1.5
+// @version      0.1.6
 // @description  Preview and download current SimCompanies restaurant API data.
 // @match        https://www.simcompanies.com/*
 // @run-at       document-start
@@ -233,6 +233,7 @@
         mode: raw.buildingId ? "building" : "all-restaurants"
       },
       summary: summaryFor(raw.buildingId ? target : null, previousRuns, restaurants),
+      menuPresets: raw.menuPresets || [],
       errors: raw.errors,
       skipped: raw.skipped
     };
@@ -242,6 +243,7 @@
         buildings: raw.buildings,
         restaurantRuns: raw.restaurantRuns,
         allRestaurantRuns: raw.allRestaurantRuns,
+        menuPresets: raw.menuPresets,
         pageSnapshot: raw.pageSnapshot
       };
     }
@@ -412,6 +414,37 @@
     };
   }
 
+  // src/presets.js
+  var KEY = "scRestaurantMenuPresets";
+  function menuPresets() {
+    try {
+      return JSON.parse(localStorage.getItem(KEY) || "[]");
+    } catch (_) {
+      return [];
+    }
+  }
+  function saveMenuPreset(name, restaurant) {
+    if (!(restaurant == null ? void 0 : restaurant.menu)) return null;
+    const preset = {
+      id: String(Date.now()),
+      name: name || `${restaurant.name || "\u9910\u9986"} ${(/* @__PURE__ */ new Date()).toLocaleString()}`,
+      savedAtUtc: (/* @__PURE__ */ new Date()).toISOString(),
+      sourceBuildingId: restaurant.buildingId,
+      size: restaurant.size,
+      isLuxury: restaurant.isLuxury,
+      menuPrice: restaurant.menuPrice,
+      goodService: restaurant.goodService,
+      keepOpen: restaurant.keepOpen,
+      menu: restaurant.menu
+    };
+    const next = [preset, ...menuPresets().filter((item) => item.name !== preset.name)].slice(0, 50);
+    localStorage.setItem(KEY, JSON.stringify(next));
+    return preset;
+  }
+  function deleteMenuPreset(id) {
+    localStorage.setItem(KEY, JSON.stringify(menuPresets().filter((preset) => preset.id !== id)));
+  }
+
   // src/api.js
   async function getJson(path, errors) {
     let response;
@@ -456,6 +489,7 @@
       buildings: finalBuildings,
       restaurantRuns: finalRestaurantRuns,
       allRestaurantRuns,
+      menuPresets: menuPresets(),
       pageSnapshot,
       errors: errors.filter((error) => !isRecoveredError(error, finalBuildings, finalRestaurantRuns)),
       skipped
@@ -629,6 +663,7 @@
       ${errors ? `<div class="sc-rt-error">\u9519\u8BEF: ${escapeHtml(errors)}</div>` : ""}
       ${data.targetRestaurant ? `<p>${escapeHtml(data.targetRestaurant.name)} \xB7 size ${escapeHtml(data.targetRestaurant.size)} \xB7 menu ${escapeHtml(data.targetRestaurant.menuPrice)}</p>` : ""}
     </div>
+    ${renderPresetPanel(data)}
     <table>
       <thead><tr><th>\u65F6\u95F4</th><th>\u72B6\u6001</th><th>\u8BC4\u5206</th><th>\u4E0A\u5EA7</th><th>\u83DC\u5355</th><th>COGS</th><th>\u5DE5\u8D44</th><th>\u603B\u6210\u672C</th><th>\u6536\u5165</th><th>\u5229\u6DA6</th><th>\u5229\u6DA6\u7387</th></tr></thead>
       <tbody>
@@ -642,6 +677,7 @@
     body.querySelectorAll(".sc-rt-run").forEach((row) => {
       row.addEventListener("click", () => showRunDetail(body, rows[Number(row.dataset.run)]));
     });
+    bindPresetPanel(body, data);
   }
   function renderRestaurantList(data, skipped, errors) {
     return `
@@ -660,6 +696,42 @@
       </tbody>
     </table>
   `;
+  }
+  function renderPresetPanel(data) {
+    if (!data.targetRestaurant) return "";
+    const options = menuPresets().map((preset) => `<option value="${escapeHtml(preset.id)}">${escapeHtml(preset.name)}</option>`).join("");
+    return `
+    <div class="sc-rt-presets">
+      <input class="sc-rt-preset-name" placeholder="\u9884\u8BBE\u540D">
+      <button class="sc-rt-save-preset" type="button">\u4FDD\u5B58\u5F53\u524D\u83DC\u5355</button>
+      <select class="sc-rt-preset-select"><option value="">\u9009\u62E9\u9884\u8BBE</option>${options}</select>
+      <button class="sc-rt-delete-preset" type="button">\u5220\u9664</button>
+      <div class="sc-rt-preset-detail"></div>
+    </div>
+  `;
+  }
+  function bindPresetPanel(body, data) {
+    const save = body.querySelector(".sc-rt-save-preset");
+    if (!save) return;
+    const name = body.querySelector(".sc-rt-preset-name");
+    const select = body.querySelector(".sc-rt-preset-select");
+    const detail = body.querySelector(".sc-rt-preset-detail");
+    save.addEventListener("click", () => {
+      const preset = saveMenuPreset(name.value.trim(), data.targetRestaurant);
+      if (!preset) return;
+      detail.textContent = `\u5DF2\u4FDD\u5B58: ${preset.name}`;
+      renderPreview(body, body.closest("section").querySelector(".sc-rt-status"), __spreadProps(__spreadValues({}, data), { menuPresets: menuPresets() }));
+    });
+    select.addEventListener("change", () => showPresetDetail(detail, select.value));
+    body.querySelector(".sc-rt-delete-preset").addEventListener("click", () => {
+      if (!select.value) return;
+      deleteMenuPreset(select.value);
+      renderPreview(body, body.closest("section").querySelector(".sc-rt-status"), __spreadProps(__spreadValues({}, data), { menuPresets: menuPresets() }));
+    });
+  }
+  function showPresetDetail(detail, id) {
+    const preset = menuPresets().find((item) => item.id === id);
+    detail.innerHTML = preset ? `\u83DC\u5355\u4EF7 ${escapeHtml(preset.menuPrice)} \xB7 ${escapeHtml(preset.isLuxury ? "\u8C6A\u534E" : "\u7ECF\u6D4E")} \xB7 \u4FDD\u5B58\u81EA ${escapeHtml(preset.sourceBuildingId)}` : "";
   }
   function renderRunSummary(runs) {
     const summary = runSummary(runs);
@@ -743,6 +815,9 @@
     .sc-rt-status,.sc-rt-meta{padding:0 12px 10px;color:#4b5563}
     .sc-rt-error{color:#b91c1c}
     .sc-rt-meta p{margin:8px 0 0;line-height:1.4}
+    .sc-rt-presets{display:flex;flex-wrap:wrap;gap:8px;padding:0 12px 10px;align-items:center}
+    .sc-rt-presets input,.sc-rt-presets select{padding:6px 8px;border:1px solid #cbd5e1;border-radius:6px}
+    .sc-rt-preset-detail{color:#4b5563;font-size:12px}
     .sc-rt-summary{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
     .sc-rt-summary span{padding:3px 7px;background:#f3f4f6;border-radius:999px}
     .sc-rt-body table{width:100%;border-collapse:collapse}

@@ -57,6 +57,7 @@ test("clean export omits auth data and keeps only restaurants on home pages", ()
     allRestaurantRuns: {
       2: [{ revenue: 390000, cogs: 300000, wages: 31774, profit: 58226, resolved: true }],
     },
+    menuPresets: [{ id: "preset-1", name: "Test Menu", menuPrice: 65 }],
     restaurantRuns: [],
     pageSnapshot: {},
     errors: [],
@@ -66,6 +67,7 @@ test("clean export omits auth data and keeps only restaurants on home pages", ()
   assert.equal(clean.restaurants.length, 1);
   assert.equal(clean.restaurants[0].openState.endsAtUtc, "2026-06-27T05:00:05.000Z");
   assert.equal(clean.restaurants[0].latestRun.profit, 58226);
+  assert.equal(clean.menuPresets.length, 1);
   assert.equal("authData" in clean, false);
   assert.equal("debugRaw" in clean, false);
 });

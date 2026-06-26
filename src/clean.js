@@ -16,6 +16,7 @@ export function cleanRestaurantExport(raw, debug = false) {
       mode: raw.buildingId ? "building" : "all-restaurants",
     },
     summary: summaryFor(raw.buildingId ? target : null, previousRuns, restaurants),
+    menuPresets: raw.menuPresets || [],
     errors: raw.errors,
     skipped: raw.skipped,
   };
@@ -29,6 +30,7 @@ export function cleanRestaurantExport(raw, debug = false) {
       buildings: raw.buildings,
       restaurantRuns: raw.restaurantRuns,
       allRestaurantRuns: raw.allRestaurantRuns,
+      menuPresets: raw.menuPresets,
       pageSnapshot: raw.pageSnapshot,
     };
   }

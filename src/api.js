@@ -1,6 +1,7 @@
 import { capturedSnapshot, waitForCapture } from "./capture.js";
 import { cleanRestaurantExport, restaurantBuildings } from "./clean.js";
 import { currentBuildingId, readPageSnapshot } from "./page.js";
+import { menuPresets } from "./presets.js";
 
 export async function getJson(path, errors) {
   let response;
@@ -57,6 +58,7 @@ export async function collectRestaurantData(options = {}) {
     buildings: finalBuildings,
     restaurantRuns: finalRestaurantRuns,
     allRestaurantRuns,
+    menuPresets: menuPresets(),
     pageSnapshot,
     errors: errors.filter((error) => !isRecoveredError(error, finalBuildings, finalRestaurantRuns)),
     skipped,
