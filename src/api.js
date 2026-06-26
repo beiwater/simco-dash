@@ -35,11 +35,7 @@ export async function collectRestaurantData() {
   const pageSnapshot = readPageSnapshot(document);
 
   const authData = await getJson("/api/v3/companies/auth-data/", errors);
-  const companyId = authData?.authCompany?.companyId;
   const buildings = await getJson("/api/v2/companies/me/buildings/", errors);
-  const resources = companyId
-    ? await getJson(`/api/v3/resources/${companyId}/`, errors)
-    : (skipped.push({ name: "resources", reason: "missing companyId" }), []);
   const restaurantRuns = buildingId
     ? await getJson(`/api/v2/companies/buildings/${buildingId}/restaurant-runs/`, errors)
     : (skipped.push({ name: "restaurantRuns", reason: "missing buildingId" }), []);
@@ -50,7 +46,6 @@ export async function collectRestaurantData() {
     buildingId,
     authData,
     buildings,
-    resources,
     restaurantRuns,
     pageSnapshot,
     errors,

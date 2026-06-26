@@ -77,9 +77,7 @@
     const buildingId = currentBuildingId(location.pathname);
     const pageSnapshot = readPageSnapshot(document);
     const authData = await getJson("/api/v3/companies/auth-data/", errors);
-    const companyId = authData?.authCompany?.companyId;
     const buildings = await getJson("/api/v2/companies/me/buildings/", errors);
-    const resources = companyId ? await getJson(`/api/v3/resources/${companyId}/`, errors) : (skipped.push({ name: "resources", reason: "missing companyId" }), []);
     const restaurantRuns = buildingId ? await getJson(`/api/v2/companies/buildings/${buildingId}/restaurant-runs/`, errors) : (skipped.push({ name: "restaurantRuns", reason: "missing buildingId" }), []);
     return {
       downloadedAtUtc,
@@ -87,7 +85,6 @@
       buildingId,
       authData,
       buildings,
-      resources,
       restaurantRuns,
       pageSnapshot,
       errors,
@@ -133,7 +130,11 @@
   var rootId = "sc-restaurant-tool";
   var inlineId = "sc-restaurant-tool-inline";
   function mountRestaurantTool() {
-    if (document.getElementById(rootId)) return;
+    addStyles();
+    if (document.getElementById(rootId)) {
+      mountInlineCard();
+      return;
+    }
     const root = document.createElement("div");
     root.id = rootId;
     root.innerHTML = `
@@ -152,7 +153,6 @@
     </section>
   `;
     document.body.appendChild(root);
-    addStyles();
     mountInlineCard();
     const toggle = root.querySelector(".sc-rt-toggle");
     const panel = root.querySelector(".sc-rt-panel");
@@ -179,10 +179,13 @@
     });
   }
   function mountInlineCard() {
-    if (document.getElementById(inlineId)) return;
+    const existing = document.getElementById(inlineId);
+    if (existing?.dataset.path === location.pathname && existing.isConnected) return;
+    existing?.remove();
     const card = document.createElement("section");
     card.id = inlineId;
     card.className = "sc-rt-inline";
+    card.dataset.path = location.pathname;
     card.innerHTML = cardHtml("\u9875\u9762\u5DE5\u5177");
     const mount = findInlineMount(document);
     if (mount.method === "before") mount.target.before(card);
@@ -279,12 +282,32 @@
   }
 
   // src/main.js
+  var timer = 0;
+  function scheduleMount() {
+    clearTimeout(timer);
+    timer = setTimeout(mountRestaurantTool, 100);
+  }
   function init() {
     if (document.body) {
-      mountRestaurantTool();
+      scheduleMount();
+      watchPageChanges();
       return;
     }
-    document.addEventListener("DOMContentLoaded", mountRestaurantTool, { once: true });
+    document.addEventListener("DOMContentLoaded", init, { once: true });
+  }
+  function watchPageChanges() {
+    if (window.__scRestaurantToolWatching) return;
+    window.__scRestaurantToolWatching = true;
+    for (const name of ["pushState", "replaceState"]) {
+      const original = history[name];
+      history[name] = function(...args) {
+        const result = original.apply(this, args);
+        scheduleMount();
+        return result;
+      };
+    }
+    window.addEventListener("popstate", scheduleMount);
+    new MutationObserver(scheduleMount).observe(document.body, { childList: true, subtree: true });
   }
   init();
 })();

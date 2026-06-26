@@ -7,7 +7,12 @@ const rootId = "sc-restaurant-tool";
 const inlineId = "sc-restaurant-tool-inline";
 
 export function mountRestaurantTool() {
-  if (document.getElementById(rootId)) return;
+  addStyles();
+
+  if (document.getElementById(rootId)) {
+    mountInlineCard();
+    return;
+  }
 
   const root = document.createElement("div");
   root.id = rootId;
@@ -27,7 +32,6 @@ export function mountRestaurantTool() {
     </section>
   `;
   document.body.appendChild(root);
-  addStyles();
   mountInlineCard();
 
   const toggle = root.querySelector(".sc-rt-toggle");
@@ -57,11 +61,14 @@ export function mountRestaurantTool() {
 }
 
 function mountInlineCard() {
-  if (document.getElementById(inlineId)) return;
+  const existing = document.getElementById(inlineId);
+  if (existing?.dataset.path === location.pathname && existing.isConnected) return;
+  existing?.remove();
 
   const card = document.createElement("section");
   card.id = inlineId;
   card.className = "sc-rt-inline";
+  card.dataset.path = location.pathname;
   card.innerHTML = cardHtml("页面工具");
 
   const mount = findInlineMount(document);
