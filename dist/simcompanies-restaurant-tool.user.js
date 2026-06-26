@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SimCompanies Restaurant Tool
 // @namespace    https://www.simcompanies.com/
-// @version      0.1.9
+// @version      0.1.10
 // @description  Preview and download current SimCompanies restaurant API data.
 // @match        https://www.simcompanies.com/*
 // @run-at       document-start
@@ -547,37 +547,9 @@
     125: { name: "\u82F9\u679C\u6C41", type: 4 },
     126: { name: "\u59DC\u6C41\u5564\u9152", type: 4 }
   };
-  var baseDemand = {
-    117: 288,
-    119: 96.312,
-    121: 24.89,
-    134: 92.6,
-    122: 38.196,
-    123: 16.667,
-    129: 3.608,
-    130: 4.073,
-    131: 3.505,
-    142: 9.402,
-    143: 10.093,
-    149: 10,
-    132: 4.04,
-    124: 144,
-    125: 128.955,
-    126: 113.984
-  };
-  var rateBySize = { 1: 2.1, 2: 1, 3: 0.7, 4: 0.55, 5: 0.55, 6: 0.55 };
   function foodLabel(kind) {
     const food = foodBase[kind];
     return food ? `${food.name} #${kind}` : `\u8D44\u6E90 #${kind}`;
-  }
-  function demandLabel(kind, size) {
-    const demand = baseDemand[kind];
-    if (demand == null) return "";
-    const rate = rateBySize[size] || 1;
-    return `\u57FA\u7840 ${formatAmount(demand)} \xB7 \u4F30\u7B97 ${formatAmount(demand * rate)}`;
-  }
-  function formatAmount(value) {
-    return Number(value.toFixed(3)).toLocaleString();
   }
 
   // src/ui.js
@@ -791,7 +763,7 @@
     const preset = menuPresets().find((item) => item.id === id);
     detail.innerHTML = preset ? `
         <div>\u83DC\u5355\u4EF7 ${escapeHtml(preset.menuPrice)} \xB7 ${escapeHtml(preset.isLuxury ? "\u8C6A\u534E" : "\u7ECF\u6D4E")} \xB7 \u4FDD\u5B58\u81EA ${escapeHtml(preset.sourceBuildingId)}</div>
-        ${renderMenu(preset.menu, preset.size)}
+        ${renderMenu(preset.menu)}
       ` : "";
   }
   function renderCurrentMenu(restaurant) {
@@ -802,35 +774,34 @@
         <strong>\u5F53\u524D\u83DC\u5355</strong>
         <span>\u83DC\u5355\u4EF7 ${escapeHtml(restaurant.menuPrice)} \xB7 ${escapeHtml(restaurant.isLuxury ? "\u8C6A\u534E" : "\u7ECF\u6D4E")}</span>
       </div>
-      ${renderMenu(restaurant.menu, restaurant.size)}
+      ${renderMenu(restaurant.menu)}
     </section>
   `;
   }
-  function renderMenu(menu, size) {
+  function renderMenu(menu) {
     if (!menu) return `<div class="sc-rt-empty">\u6CA1\u6709\u83DC\u5355\u6570\u636E</div>`;
     return `
     <div class="sc-rt-menu-grid">
-      ${renderMenuGroup("\u6C99\u62C9\u5427", menu.saladBar, size)}
-      ${renderMenuGroup("\u4E3B\u83DC", menu.mains, size)}
-      ${renderMenuGroup("\u996E\u6599", menu.drinks, size)}
+      ${renderMenuGroup("\u6C99\u62C9\u5427", menu.saladBar)}
+      ${renderMenuGroup("\u4E3B\u83DC", menu.mains)}
+      ${renderMenuGroup("\u996E\u6599", menu.drinks)}
     </div>
   `;
   }
-  function renderMenuGroup(label, items, size) {
+  function renderMenuGroup(label, items) {
     return `
     <div class="sc-rt-menu-group">
       <strong>${label}</strong>
-      ${Array.isArray(items) && items.length ? items.map((item) => renderMenuItem(item, size)).join("") : `<div><span>--</span><span>--</span></div>`}
+      ${Array.isArray(items) && items.length ? items.map(renderMenuItem).join("") : `<div><span>--</span><span>--</span></div>`}
     </div>
   `;
   }
-  function renderMenuItem(item, size) {
+  function renderMenuItem(item) {
     var _a;
     const kind = (_a = item.kind) != null ? _a : "--";
-    const demand = demandLabel(kind, size);
     return `
     <div>
-      <span><b>${escapeHtml(foodLabel(kind))}</b>${demand ? `<small>${escapeHtml(demand)}</small>` : ""}</span>
+      <span><b>${escapeHtml(foodLabel(kind))}</b></span>
       <span>${escapeHtml(item.serving || "--")}</span>
     </div>
   `;
@@ -983,7 +954,6 @@
     .sc-rt-menu-group strong{display:block;padding:6px 8px;background:#f9fafb}
     .sc-rt-menu-group div{display:flex;justify-content:space-between;gap:8px;padding:6px 8px;border-top:1px solid #f3f4f6}
     .sc-rt-menu-group b{display:block;font-weight:650}
-    .sc-rt-menu-group small{display:block;margin-top:2px;color:#64748b}
     .sc-rt-empty{color:#6b7280}
     @media (max-width:640px){.sc-rt-menu-grid{grid-template-columns:1fr}.sc-rt-menu-head{display:block}}
     .sc-rt-summary{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
