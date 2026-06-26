@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SimCompanies Restaurant Tool
 // @namespace    https://www.simcompanies.com/
-// @version      0.1.10
+// @version      0.1.11
 // @description  Preview and download current SimCompanies restaurant API data.
 // @match        https://www.simcompanies.com/*
 // @run-at       document-start
@@ -303,12 +303,14 @@
   function cleanMenuItem(item) {
     var _a, _b, _c, _d, _e, _f;
     if (item && typeof item === "object") {
+      const rawServing = (_a = item.serving) != null ? _a : null;
       return {
-        kind: (_c = (_b = (_a = item.kind) != null ? _a : item.resource) != null ? _b : item.id) != null ? _c : null,
-        serving: (_f = (_e = (_d = item.serving) != null ? _d : item.quality) != null ? _e : item.rating) != null ? _f : null
+        kind: (_d = (_c = (_b = item.kind) != null ? _b : item.resource) != null ? _c : item.id) != null ? _d : null,
+        serving: rawServing,
+        quality: (_f = (_e = item.quality) != null ? _e : item.rating) != null ? _f : rawServing
       };
     }
-    return { kind: item, serving: null };
+    return { kind: item, serving: null, quality: null };
   }
   function cleanRuns(runs) {
     return (Array.isArray(runs) ? runs : []).map((run) => {
@@ -799,10 +801,12 @@
   function renderMenuItem(item) {
     var _a;
     const kind = (_a = item.kind) != null ? _a : "--";
+    const quality = item.quality;
+    const qLabel = quality == null ? "" : typeof quality === "number" ? `Q${quality}` : String(quality);
     return `
     <div>
       <span><b>${escapeHtml(foodLabel(kind))}</b></span>
-      <span>${escapeHtml(item.serving || "--")}</span>
+      ${qLabel ? `<span class="sc-rt-q">${escapeHtml(qLabel)}</span>` : ""}
     </div>
   `;
   }
@@ -953,6 +957,7 @@
     .sc-rt-menu-group{border:1px solid #e5e7eb;border-radius:6px;background:#fff;overflow:hidden}
     .sc-rt-menu-group strong{display:block;padding:6px 8px;background:#f9fafb}
     .sc-rt-menu-group div{display:flex;justify-content:space-between;gap:8px;padding:6px 8px;border-top:1px solid #f3f4f6}
+    .sc-rt-q{color:#6366f1;font-weight:600}
     .sc-rt-menu-group b{display:block;font-weight:650}
     .sc-rt-empty{color:#6b7280}
     @media (max-width:640px){.sc-rt-menu-grid{grid-template-columns:1fr}.sc-rt-menu-head{display:block}}

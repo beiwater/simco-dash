@@ -286,10 +286,14 @@ function renderMenuGroup(label, items) {
 
 function renderMenuItem(item) {
   const kind = item.kind ?? "--";
+  const quality = item.quality;
+  const qLabel = quality == null ? ""
+    : typeof quality === "number" ? `Q${quality}`
+    : String(quality);
   return `
     <div>
       <span><b>${escapeHtml(foodLabel(kind))}</b></span>
-      <span>${escapeHtml(item.serving || "--")}</span>
+      ${qLabel ? `<span class="sc-rt-q">${escapeHtml(qLabel)}</span>` : ""}
     </div>
   `;
 }
@@ -459,6 +463,7 @@ function addStyles() {
     .sc-rt-menu-group{border:1px solid #e5e7eb;border-radius:6px;background:#fff;overflow:hidden}
     .sc-rt-menu-group strong{display:block;padding:6px 8px;background:#f9fafb}
     .sc-rt-menu-group div{display:flex;justify-content:space-between;gap:8px;padding:6px 8px;border-top:1px solid #f3f4f6}
+    .sc-rt-q{color:#6366f1;font-weight:600}
     .sc-rt-menu-group b{display:block;font-weight:650}
     .sc-rt-empty{color:#6b7280}
     @media (max-width:640px){.sc-rt-menu-grid{grid-template-columns:1fr}.sc-rt-menu-head{display:block}}

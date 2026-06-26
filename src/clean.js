@@ -96,15 +96,17 @@ function cleanMenu(props) {
   }
   return Object.keys(menu).length ? menu : null;
 }
-
 function cleanMenuItem(item) {
   if (item && typeof item === "object") {
+    /** serving IS the quality (e.g. "TOP", "BOTTOM", "STANDARD") */
+    const rawServing = item.serving ?? null;
     return {
       kind: item.kind ?? item.resource ?? item.id ?? null,
-      serving: item.serving ?? item.quality ?? item.rating ?? null,
+      serving: rawServing,
+      quality: item.quality ?? item.rating ?? rawServing,
     };
   }
-  return { kind: item, serving: null };
+  return { kind: item, serving: null, quality: null };
 }
 
 function cleanRuns(runs) {
