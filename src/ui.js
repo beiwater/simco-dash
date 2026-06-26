@@ -1,5 +1,6 @@
 import { collectRestaurantData } from "./api.js";
 import { downloadJson } from "./download.js";
+import { demandLabel, foodLabel } from "./food.js";
 import { currentBuildingId, findInlineMount, scrollToHistoricalRun } from "./page.js";
 import { deleteMenuPreset, menuPresets, saveMenuPreset } from "./presets.js";
 import { formatMoney, formatPercent, previewRuns, runSummary } from "./runs.js";
@@ -241,7 +242,7 @@ function showPresetDetail(detail, id) {
   detail.innerHTML = preset
     ? `
         <div>菜单价 ${escapeHtml(preset.menuPrice)} · ${escapeHtml(preset.isLuxury ? "豪华" : "经济")} · 保存自 ${escapeHtml(preset.sourceBuildingId)}</div>
-        ${renderMenu(preset.menu)}
+        ${renderMenu(preset.menu, preset.size)}
       `
     : "";
 }
@@ -254,31 +255,42 @@ function renderCurrentMenu(restaurant) {
         <strong>当前菜单</strong>
         <span>菜单价 ${escapeHtml(restaurant.menuPrice)} · ${escapeHtml(restaurant.isLuxury ? "豪华" : "经济")}</span>
       </div>
-      ${renderMenu(restaurant.menu)}
+      ${renderMenu(restaurant.menu, restaurant.size)}
     </section>
   `;
 }
 
-function renderMenu(menu) {
+function renderMenu(menu, size) {
   if (!menu) return `<div class="sc-rt-empty">没有菜单数据</div>`;
   return `
     <div class="sc-rt-menu-grid">
-      ${renderMenuGroup("沙拉吧", menu.saladBar)}
-      ${renderMenuGroup("主菜", menu.mains)}
-      ${renderMenuGroup("饮料", menu.drinks)}
+      ${renderMenuGroup("沙拉吧", menu.saladBar, size)}
+      ${renderMenuGroup("主菜", menu.mains, size)}
+      ${renderMenuGroup("饮料", menu.drinks, size)}
     </div>
   `;
 }
 
-function renderMenuGroup(label, items) {
+function renderMenuGroup(label, items, size) {
   return `
     <div class="sc-rt-menu-group">
       <strong>${label}</strong>
       ${
         Array.isArray(items) && items.length
-          ? items.map((item) => `<div><span>资源 ${escapeHtml(item.kind ?? "--")}</span><span>${escapeHtml(item.serving || "--")}</span></div>`).join("")
+          ? items.map((item) => renderMenuItem(item, size)).join("")
           : `<div><span>--</span><span>--</span></div>`
       }
+    </div>
+  `;
+}
+
+function renderMenuItem(item, size) {
+  const kind = item.kind ?? "--";
+  const demand = demandLabel(kind, size);
+  return `
+    <div>
+      <span><b>${escapeHtml(foodLabel(kind))}</b>${demand ? `<small>${escapeHtml(demand)}</small>` : ""}</span>
+      <span>${escapeHtml(item.serving || "--")}</span>
     </div>
   `;
 }
@@ -448,6 +460,8 @@ function addStyles() {
     .sc-rt-menu-group{border:1px solid #e5e7eb;border-radius:6px;background:#fff;overflow:hidden}
     .sc-rt-menu-group strong{display:block;padding:6px 8px;background:#f9fafb}
     .sc-rt-menu-group div{display:flex;justify-content:space-between;gap:8px;padding:6px 8px;border-top:1px solid #f3f4f6}
+    .sc-rt-menu-group b{display:block;font-weight:650}
+    .sc-rt-menu-group small{display:block;margin-top:2px;color:#64748b}
     .sc-rt-empty{color:#6b7280}
     @media (max-width:640px){.sc-rt-menu-grid{grid-template-columns:1fr}.sc-rt-menu-head{display:block}}
     .sc-rt-summary{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}

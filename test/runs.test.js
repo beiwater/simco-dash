@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { cleanRestaurantExport } from "../src/clean.js";
+import { demandLabel, foodLabel } from "../src/food.js";
 import { currentBuildingId } from "../src/page.js";
 import { previewRuns, runProfit } from "../src/runs.js";
 
@@ -9,6 +10,11 @@ test("reads building id from SimCompanies building paths", () => {
   assert.equal(currentBuildingId("/zh-cn/b/46274159/"), "46274159");
   assert.equal(currentBuildingId("/zh-cn/b/46274159"), "46274159");
   assert.equal(currentBuildingId("/zh-cn/headquarters/"), null);
+});
+
+test("labels restaurant menu resources", () => {
+  assert.equal(foodLabel(117), "牛奶 #117");
+  assert.equal(demandLabel(117, 6), "基础 288 · 估算 158.4");
 });
 
 test("previews restaurant runs with computed profit", () => {
