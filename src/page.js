@@ -7,6 +7,20 @@ const SELECTORS = {
     "#page > div > div > div > div.col-md-9.col-sm-8 > div > div > div > div:nth-child(2) > div.row > div:nth-child(2) > div > div > div:nth-child(1) > canvas",
 };
 
+export function findInlineMount(doc) {
+  const restaurantPanel = doc.querySelector(SELECTORS.panel);
+  if (restaurantPanel?.parentElement) {
+    return { target: restaurantPanel, method: "before" };
+  }
+
+  const mainColumn = doc.querySelector("#page .col-md-9.col-sm-8") || doc.querySelector("#page");
+  if (mainColumn) {
+    return { target: mainColumn, method: "prepend" };
+  }
+
+  return { target: doc.body, method: "prepend" };
+}
+
 export function currentBuildingId(pathname) {
   return pathname.match(/\/b\/(\d+)\//)?.[1] ?? null;
 }
