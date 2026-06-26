@@ -18,7 +18,7 @@ await build({
   outfile,
   bundle: true,
   format: "iife",
-  target: "es2020",
+  target: "es2017",
   legalComments: "none",
 });
 

@@ -16,7 +16,7 @@
   };
   function findInlineMount(doc) {
     const restaurantPanel = doc.querySelector(SELECTORS.panel);
-    if (restaurantPanel?.parentElement) {
+    if (restaurantPanel == null ? void 0 : restaurantPanel.parentElement) {
       return { target: restaurantPanel, method: "before" };
     }
     const mainColumn = doc.querySelector("#page .col-md-9.col-sm-8") || doc.querySelector("#page");
@@ -26,7 +26,8 @@
     return { target: doc.body, method: "prepend" };
   }
   function currentBuildingId(pathname) {
-    return pathname.match(/\/b\/(\d+)\//)?.[1] ?? null;
+    var _a, _b;
+    return (_b = (_a = pathname.match(/\/b\/(\d+)\//)) == null ? void 0 : _a[1]) != null ? _b : null;
   }
   function readPageSnapshot(doc) {
     const read = (selector) => {
@@ -99,7 +100,7 @@
   function downloadJson(data) {
     const stamp = utcFileStamp(/* @__PURE__ */ new Date());
     const id = data.buildingId || "no-building";
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+    const blob = new Blob([JSON.stringify(data)]);
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
@@ -116,14 +117,17 @@
     return Number(run.revenue || 0) - Number(run.cogs || 0) - Number(run.wages || 0);
   }
   function previewRuns(runs, limit = 8) {
-    return (Array.isArray(runs) ? runs : []).slice(0, limit).map((run) => ({
-      datetime: run.datetime || "",
-      rating: run.newRating ?? run.rating ?? "",
-      occupancy: run.occupancy ?? "",
-      revenue: run.revenue == null ? "" : `$${money.format(run.revenue)}`,
-      profit: runProfit(run) === "" ? "" : `$${money.format(runProfit(run))}`,
-      review: run.review || ""
-    }));
+    return (Array.isArray(runs) ? runs : []).slice(0, limit).map((run) => {
+      var _a, _b, _c;
+      return {
+        datetime: run.datetime || "",
+        rating: (_b = (_a = run.newRating) != null ? _a : run.rating) != null ? _b : "",
+        occupancy: (_c = run.occupancy) != null ? _c : "",
+        revenue: run.revenue == null ? "" : `$${money.format(run.revenue)}`,
+        profit: runProfit(run) === "" ? "" : `$${money.format(runProfit(run))}`,
+        review: run.review || ""
+      };
+    });
   }
 
   // src/ui.js
@@ -180,8 +184,8 @@
   }
   function mountInlineCard() {
     const existing = document.getElementById(inlineId);
-    if (existing?.dataset.path === location.pathname && existing.isConnected) return;
-    existing?.remove();
+    if ((existing == null ? void 0 : existing.dataset.path) === location.pathname && existing.isConnected) return;
+    existing == null ? void 0 : existing.remove();
     const card = document.createElement("section");
     card.id = inlineId;
     card.className = "sc-rt-inline";
@@ -233,6 +237,7 @@
     }
   }
   function renderPreview(body, status, data) {
+    var _a, _b;
     const rows = previewRuns(data.restaurantRuns);
     const skipped = data.skipped.map((item) => `${item.name}: ${item.reason}`).join("; ");
     const errors = data.errors.map((item) => `${item.url} ${item.status}`).join("; ");
@@ -242,7 +247,7 @@
       <div>Runs: ${Array.isArray(data.restaurantRuns) ? data.restaurantRuns.length : 0}</div>
       ${skipped ? `<div>\u8DF3\u8FC7: ${escapeHtml(skipped)}</div>` : ""}
       ${errors ? `<div class="sc-rt-error">\u9519\u8BEF: ${escapeHtml(errors)}</div>` : ""}
-      ${data.pageSnapshot?.summary?.text ? `<p>${escapeHtml(data.pageSnapshot.summary.text.slice(0, 220))}</p>` : ""}
+      ${((_b = (_a = data.pageSnapshot) == null ? void 0 : _a.summary) == null ? void 0 : _b.text) ? `<p>${escapeHtml(data.pageSnapshot.summary.text.slice(0, 220))}</p>` : ""}
     </div>
     <table>
       <thead><tr><th>\u65F6\u95F4</th><th>\u8BC4\u5206</th><th>\u4E0A\u5EA7</th><th>\u6536\u5165</th><th>\u5229\u6DA6</th></tr></thead>

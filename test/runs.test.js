@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { currentBuildingId } from "../src/page.js";
 import { previewRuns, runProfit } from "../src/runs.js";
 
@@ -20,4 +21,9 @@ test("previews restaurant runs with computed profit", () => {
       review: "",
     },
   ]);
+});
+
+test("built userscript avoids parser-fragile modern operators", () => {
+  const code = readFileSync(new URL("../dist/simcompanies-restaurant-tool.user.js", import.meta.url), "utf8");
+  assert.equal(/\?\.|\?\?|\|\|=/.test(code), false);
 });
