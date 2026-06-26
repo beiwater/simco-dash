@@ -549,9 +549,9 @@
     125: { name: "\u82F9\u679C\u6C41", type: 4 },
     126: { name: "\u59DC\u6C41\u5564\u9152", type: 4 }
   };
-  function foodLabel(kind) {
-    const food = foodBase[kind];
-    return food ? `${food.name} #${kind}` : `\u8D44\u6E90 #${kind}`;
+  function foodName(kind) {
+    var _a, _b;
+    return (_b = (_a = foodBase[kind]) == null ? void 0 : _a.name) != null ? _b : null;
   }
 
   // src/ui.js
@@ -794,18 +794,23 @@
     return `
     <div class="sc-rt-menu-group">
       <strong>${label}</strong>
-      ${Array.isArray(items) && items.length ? items.map(renderMenuItem).join("") : `<div><span>--</span><span>--</span></div>`}
+      ${Array.isArray(items) && items.length ? items.map(renderMenuItem).join("") : `<div><span>--</span><span>--</span><span>--</span><span>--</span></div>`}
     </div>
   `;
   }
   function renderMenuItem(item) {
     var _a;
     const kind = (_a = item.kind) != null ? _a : "--";
+    const name = foodName(kind) || "\u672A\u77E5";
+    const code = `#${kind}`;
+    const tier = item.serving || "--";
     const quality = item.quality;
     const qLabel = quality == null ? "" : typeof quality === "number" ? `Q${quality}` : String(quality);
     return `
     <div>
-      <span><b>${escapeHtml(foodLabel(kind))}</b></span>
+      <span class="sc-rt-name">${escapeHtml(name)}</span>
+      <span class="sc-rt-code">${escapeHtml(code)}</span>
+      <span class="sc-rt-tier">${escapeHtml(tier)}</span>
       ${qLabel ? `<span class="sc-rt-q">${escapeHtml(qLabel)}</span>` : ""}
     </div>
   `;

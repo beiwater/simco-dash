@@ -1,6 +1,6 @@
 import { collectRestaurantData } from "./api.js";
 import { downloadJson } from "./download.js";
-import { foodLabel } from "./food.js";
+import { foodLabel, foodName } from "./food.js";
 import { currentBuildingId, findInlineMount, scrollToHistoricalRun } from "./page.js";
 import { deleteMenuPreset, menuPresets, saveMenuPreset } from "./presets.js";
 import { formatMoney, formatPercent, previewRuns, runSummary } from "./runs.js";
@@ -278,7 +278,7 @@ function renderMenuGroup(label, items) {
       ${
         Array.isArray(items) && items.length
           ? items.map(renderMenuItem).join("")
-          : `<div><span>--</span><span>--</span></div>`
+          : `<div><span>--</span><span>--</span><span>--</span><span>--</span></div>`
       }
     </div>
   `;
@@ -286,13 +286,18 @@ function renderMenuGroup(label, items) {
 
 function renderMenuItem(item) {
   const kind = item.kind ?? "--";
+  const name = foodName(kind) || "未知";
+  const code = `#${kind}`;
+  const tier = item.serving || "--";
   const quality = item.quality;
   const qLabel = quality == null ? ""
     : typeof quality === "number" ? `Q${quality}`
     : String(quality);
   return `
     <div>
-      <span><b>${escapeHtml(foodLabel(kind))}</b></span>
+      <span class="sc-rt-name">${escapeHtml(name)}</span>
+      <span class="sc-rt-code">${escapeHtml(code)}</span>
+      <span class="sc-rt-tier">${escapeHtml(tier)}</span>
       ${qLabel ? `<span class="sc-rt-q">${escapeHtml(qLabel)}</span>` : ""}
     </div>
   `;

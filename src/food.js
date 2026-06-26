@@ -21,3 +21,7 @@ export function foodLabel(kind) {
   const food = foodBase[kind];
   return food ? `${food.name} #${kind}` : `资源 #${kind}`;
 }
+
+export function foodName(kind) {
+  return foodBase[kind]?.name ?? null;
+}
