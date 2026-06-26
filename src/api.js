@@ -51,8 +51,10 @@ export async function collectRestaurantData(options = {}) {
     : await fetchAllRestaurantRuns(finalBuildings, before.allRestaurantRuns, errors);
   const finalRestaurantRuns = restaurantRuns || after.restaurantRuns || [];
 
+  // Extract resource qualities from captured auth-data (game's own request to v3/companies/auth-data/)
   let resourceQualities = {};
-  if (buildingId && Array.isArray(finalBuildings)) {
+  const capturedAuth = after.authData ?? before.authData;
+  if (buildingId && Array.isArray(capturedAuth) && Array.isArray(finalBuildings)) {
     const myBuilding = finalBuildings.find((b) => String(b.id) === String(buildingId));
     const rp = myBuilding?.restaurantProperties;
     if (rp) {
@@ -61,12 +63,19 @@ export async function collectRestaurantData(options = {}) {
         if (Array.isArray(rp[cat])) rp[cat].forEach((item) => { if (item.kind != null) kinds.add(item.kind); });
       }
       if (kinds.size) {
-        const rawBatches = await fetchWarehouseQualities([...kinds], errors);
+        // Group warehouse batches by kind
+        const batchesByKind = {};
+        for (const item of capturedAuth) {
+          if (!kinds.has(item.kind)) continue;
+          if (!batchesByKind[item.kind]) batchesByKind[item.kind] = [];
+          batchesByKind[item.kind].push({ quality: item.quality ?? 0, blocked: item.blocked ?? false });
+        }
+        // Compute effective quality per (kind, serving)
         for (const cat of ["saladBar", "mains", "drinks"]) {
           if (Array.isArray(rp[cat])) rp[cat].forEach((item) => {
             if (item.kind == null) return;
             const key = `${item.kind}-${item.serving}`;
-            resourceQualities[key] = computeEffectiveQuality(rawBatches[item.kind], item.serving);
+            resourceQualities[key] = computeEffectiveQuality(batchesByKind[item.kind], item.serving);
           });
         }
         saveQualitySnapshot(buildingId, resourceQualities);
@@ -109,26 +118,6 @@ function isRecoveredError(error, buildings, restaurantRuns) {
 
 const QUALITY_SNAPSHOT_KEY = "scRestaurantQualitySnapshots";
 
-export async function fetchWarehouseQualities(kinds, errors) {
-  const result = {};
-  const companies = await getJson("/api/v2/players/me/companies/", errors);
-  if (!Array.isArray(companies) || !companies.length) return result;
-  const companyId = companies[0].id;
-
-  const warehouse = await getJson(`/api/v3/companies/auth-data/${companyId}/`, errors);
-  if (!Array.isArray(warehouse)) return result;
-
-  const kindSet = new Set(kinds.filter((k) => k != null));
-  for (const item of warehouse) {
-    if (!kindSet.has(item.kind)) continue;
-    if (!result[item.kind]) result[item.kind] = [];
-    result[item.kind].push({
-      quality: item.quality ?? 0,
-      blocked: item.blocked ?? false,
-    });
-  }
-  return result;
-}
 
 export function computeEffectiveQuality(batches, serving) {
   if (!batches?.length) return null;

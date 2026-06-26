@@ -1,6 +1,7 @@
 const captured = {
   buildings: null,
   restaurantRuns: new Map(),
+  authData: null,
 };
 
 const listeners = [];
@@ -9,12 +10,12 @@ export function startCapture() {
   hookFetch();
   hookXhr();
 }
-
 export function capturedSnapshot(buildingId) {
   return {
     buildings: captured.buildings,
     restaurantRuns: buildingId ? captured.restaurantRuns.get(String(buildingId)) || null : null,
     allRestaurantRuns: Object.fromEntries(captured.restaurantRuns),
+    authData: captured.authData,
   };
 }
 
@@ -37,10 +38,10 @@ export function waitForCapture(buildingId, timeout = 1500) {
     listeners.push(listener);
   });
 }
-
 function remember(url, data) {
   const path = String(url);
   if (path.includes("/api/v2/companies/me/buildings/")) captured.buildings = data;
+  if (path.includes("/api/v3/companies/auth-data/")) captured.authData = data;
 
   const match = path.match(/\/api\/v2\/companies\/buildings\/(\d+)\/restaurant-runs\//);
   if (match) captured.restaurantRuns.set(match[1], data);

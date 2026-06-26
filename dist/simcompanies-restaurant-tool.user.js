@@ -32,7 +32,8 @@
   // src/capture.js
   var captured = {
     buildings: null,
-    restaurantRuns: /* @__PURE__ */ new Map()
+    restaurantRuns: /* @__PURE__ */ new Map(),
+    authData: null
   };
   var listeners = [];
   function startCapture() {
@@ -43,7 +44,8 @@
     return {
       buildings: captured.buildings,
       restaurantRuns: buildingId ? captured.restaurantRuns.get(String(buildingId)) || null : null,
-      allRestaurantRuns: Object.fromEntries(captured.restaurantRuns)
+      allRestaurantRuns: Object.fromEntries(captured.restaurantRuns),
+      authData: captured.authData
     };
   }
   function waitForCapture(buildingId, timeout = 1500) {
@@ -68,6 +70,7 @@
   function remember(url, data) {
     const path = String(url);
     if (path.includes("/api/v2/companies/me/buildings/")) captured.buildings = data;
+    if (path.includes("/api/v3/companies/auth-data/")) captured.authData = data;
     const match = path.match(/\/api\/v2\/companies\/buildings\/(\d+)\/restaurant-runs\//);
     if (match) captured.restaurantRuns.set(match[1], data);
     listeners.slice().forEach((listener) => listener());
@@ -484,6 +487,7 @@
     }
   }
   async function collectRestaurantData(options = {}) {
+    var _a, _b, _c;
     const errors = [];
     const skipped = [];
     const downloadedAtUtc = (/* @__PURE__ */ new Date()).toISOString();
@@ -497,7 +501,8 @@
     const allRestaurantRuns = buildingId || !finalBuildings ? {} : await fetchAllRestaurantRuns(finalBuildings, before.allRestaurantRuns, errors);
     const finalRestaurantRuns = restaurantRuns || after.restaurantRuns || [];
     let resourceQualities = {};
-    if (buildingId && Array.isArray(finalBuildings)) {
+    const capturedAuth = (_a = after.authData) != null ? _a : before.authData;
+    if (buildingId && Array.isArray(capturedAuth) && Array.isArray(finalBuildings)) {
       const myBuilding = finalBuildings.find((b) => String(b.id) === String(buildingId));
       const rp = myBuilding == null ? void 0 : myBuilding.restaurantProperties;
       if (rp) {
@@ -508,12 +513,17 @@
           });
         }
         if (kinds.size) {
-          const rawBatches = await fetchWarehouseQualities([...kinds], errors);
+          const batchesByKind = {};
+          for (const item of capturedAuth) {
+            if (!kinds.has(item.kind)) continue;
+            if (!batchesByKind[item.kind]) batchesByKind[item.kind] = [];
+            batchesByKind[item.kind].push({ quality: (_b = item.quality) != null ? _b : 0, blocked: (_c = item.blocked) != null ? _c : false });
+          }
           for (const cat of ["saladBar", "mains", "drinks"]) {
             if (Array.isArray(rp[cat])) rp[cat].forEach((item) => {
               if (item.kind == null) return;
               const key = `${item.kind}-${item.serving}`;
-              resourceQualities[key] = computeEffectiveQuality(rawBatches[item.kind], item.serving);
+              resourceQualities[key] = computeEffectiveQuality(batchesByKind[item.kind], item.serving);
             });
           }
           saveQualitySnapshot(buildingId, resourceQualities);
@@ -550,25 +560,6 @@
     return false;
   }
   var QUALITY_SNAPSHOT_KEY = "scRestaurantQualitySnapshots";
-  async function fetchWarehouseQualities(kinds, errors) {
-    var _a, _b;
-    const result = {};
-    const companies = await getJson("/api/v2/players/me/companies/", errors);
-    if (!Array.isArray(companies) || !companies.length) return result;
-    const companyId = companies[0].id;
-    const warehouse = await getJson(`/api/v3/companies/auth-data/${companyId}/`, errors);
-    if (!Array.isArray(warehouse)) return result;
-    const kindSet = new Set(kinds.filter((k) => k != null));
-    for (const item of warehouse) {
-      if (!kindSet.has(item.kind)) continue;
-      if (!result[item.kind]) result[item.kind] = [];
-      result[item.kind].push({
-        quality: (_a = item.quality) != null ? _a : 0,
-        blocked: (_b = item.blocked) != null ? _b : false
-      });
-    }
-    return result;
-  }
   function computeEffectiveQuality(batches, serving) {
     if (!(batches == null ? void 0 : batches.length)) return null;
     const unblocked = batches.filter((b) => !b.blocked);
