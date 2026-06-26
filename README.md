@@ -28,6 +28,19 @@
    - **预设菜单** — 快速切换常用菜单组合
    - **导出** — 下载当前数据为 CSV
 
+
+---
+
+## 截图
+
+![菜单预览](screenshots/menu-overview.png)
+*菜单预览 — 显示菜品名称、代号、份量等级、品质*
+
+![工具面板](screenshots/menu-panel.png)
+*浮动面板 — 页面右上角，展示当前菜单和历史记录*
+
+![分析面板](screenshots/analysis-panel.png)
+*历史分析 — 运营记录、利润统计、品质快照*
 ---
 
 ## 功能
