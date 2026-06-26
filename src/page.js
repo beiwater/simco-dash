@@ -26,7 +26,7 @@ export function findInlineMount(doc) {
 }
 
 export function currentBuildingId(pathname) {
-  return pathname.match(/\/b\/(\d+)\//)?.[1] ?? null;
+  return pathname.match(/\/b\/(\d+)(?:\/|$)/)?.[1] ?? null;
 }
 
 export function scrollToHistoricalRun(run, doc = document) {

@@ -150,6 +150,7 @@ function renderPreview(body, status, data) {
       ${errors ? `<div class="sc-rt-error">错误: ${escapeHtml(errors)}</div>` : ""}
       ${data.targetRestaurant ? `<p>${escapeHtml(data.targetRestaurant.name)} · size ${escapeHtml(data.targetRestaurant.size)} · menu ${escapeHtml(data.targetRestaurant.menuPrice)}</p>` : ""}
     </div>
+    ${renderCurrentMenu(data.targetRestaurant)}
     ${renderPresetPanel(data)}
     <table>
       <thead><tr><th>时间</th><th>状态</th><th>评分</th><th>上座</th><th>菜单</th><th>COGS</th><th>工资</th><th>总成本</th><th>收入</th><th>利润</th><th>利润率</th></tr></thead>
@@ -233,8 +234,48 @@ function bindPresetPanel(body, data) {
 function showPresetDetail(detail, id) {
   const preset = menuPresets().find((item) => item.id === id);
   detail.innerHTML = preset
-    ? `菜单价 ${escapeHtml(preset.menuPrice)} · ${escapeHtml(preset.isLuxury ? "豪华" : "经济")} · 保存自 ${escapeHtml(preset.sourceBuildingId)}`
+    ? `
+        <div>菜单价 ${escapeHtml(preset.menuPrice)} · ${escapeHtml(preset.isLuxury ? "豪华" : "经济")} · 保存自 ${escapeHtml(preset.sourceBuildingId)}</div>
+        ${renderMenu(preset.menu)}
+      `
     : "";
+}
+
+function renderCurrentMenu(restaurant) {
+  if (!restaurant) return "";
+  return `
+    <section class="sc-rt-menu">
+      <div class="sc-rt-menu-head">
+        <strong>当前菜单</strong>
+        <span>菜单价 ${escapeHtml(restaurant.menuPrice)} · ${escapeHtml(restaurant.isLuxury ? "豪华" : "经济")}</span>
+      </div>
+      ${renderMenu(restaurant.menu)}
+    </section>
+  `;
+}
+
+function renderMenu(menu) {
+  if (!menu) return `<div class="sc-rt-empty">没有菜单数据</div>`;
+  return `
+    <div class="sc-rt-menu-grid">
+      ${renderMenuGroup("沙拉吧", menu.saladBar)}
+      ${renderMenuGroup("主菜", menu.mains)}
+      ${renderMenuGroup("饮料", menu.drinks)}
+    </div>
+  `;
+}
+
+function renderMenuGroup(label, items) {
+  return `
+    <div class="sc-rt-menu-group">
+      <strong>${label}</strong>
+      ${
+        Array.isArray(items) && items.length
+          ? items.map((item) => `<div><span>资源 ${escapeHtml(item.kind ?? "--")}</span><span>${escapeHtml(item.serving || "--")}</span></div>`).join("")
+          : `<div><span>--</span><span>--</span></div>`
+      }
+    </div>
+  `;
 }
 
 function renderRunSummary(runs) {
@@ -329,7 +370,15 @@ function addStyles() {
     .sc-rt-meta p{margin:8px 0 0;line-height:1.4}
     .sc-rt-presets{display:flex;flex-wrap:wrap;gap:8px;padding:0 12px 10px;align-items:center}
     .sc-rt-presets input,.sc-rt-presets select{padding:6px 8px;border:1px solid #cbd5e1;border-radius:6px}
-    .sc-rt-preset-detail{color:#4b5563;font-size:12px}
+    .sc-rt-preset-detail{flex-basis:100%;color:#4b5563;font-size:12px}
+    .sc-rt-menu{margin:0 12px 10px;padding:10px;border:1px solid #e5e7eb;border-radius:6px;background:#fbfdff}
+    .sc-rt-menu-head{display:flex;justify-content:space-between;gap:10px;margin-bottom:8px;color:#374151}
+    .sc-rt-menu-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+    .sc-rt-menu-group{border:1px solid #e5e7eb;border-radius:6px;background:#fff;overflow:hidden}
+    .sc-rt-menu-group strong{display:block;padding:6px 8px;background:#f9fafb}
+    .sc-rt-menu-group div{display:flex;justify-content:space-between;gap:8px;padding:6px 8px;border-top:1px solid #f3f4f6}
+    .sc-rt-empty{color:#6b7280}
+    @media (max-width:640px){.sc-rt-menu-grid{grid-template-columns:1fr}.sc-rt-menu-head{display:block}}
     .sc-rt-summary{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
     .sc-rt-summary span{padding:3px 7px;background:#f3f4f6;border-radius:999px}
     .sc-rt-body table{width:100%;border-collapse:collapse}

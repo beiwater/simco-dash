@@ -7,6 +7,7 @@ import { previewRuns, runProfit } from "../src/runs.js";
 
 test("reads building id from SimCompanies building paths", () => {
   assert.equal(currentBuildingId("/zh-cn/b/46274159/"), "46274159");
+  assert.equal(currentBuildingId("/zh-cn/b/46274159"), "46274159");
   assert.equal(currentBuildingId("/zh-cn/headquarters/"), null);
 });
 
