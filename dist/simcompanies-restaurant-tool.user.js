@@ -480,7 +480,7 @@
       menuPrice: restaurant.menuPrice,
       goodService: restaurant.goodService,
       keepOpen: restaurant.keepOpen,
-      menu: restaurant.menu
+      menu: JSON.parse(JSON.stringify(restaurant.menu))
     };
     const next = [preset, ...menuPresets()].slice(0, 50);
     localStorage.setItem(KEY, JSON.stringify(next));
