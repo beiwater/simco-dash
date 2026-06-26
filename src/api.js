@@ -61,7 +61,7 @@ export async function collectRestaurantData(options = {}) {
         if (Array.isArray(rp[cat])) rp[cat].forEach((item) => { if (item.kind != null) kinds.add(item.kind); });
       }
       if (kinds.size) {
-        const rawBatches = await fetchResourceQualities([...kinds], errors);
+        const rawBatches = await fetchWarehouseQualities([...kinds], errors);
         for (const cat of ["saladBar", "mains", "drinks"]) {
           if (Array.isArray(rp[cat])) rp[cat].forEach((item) => {
             if (item.kind == null) return;
@@ -109,17 +109,24 @@ function isRecoveredError(error, buildings, restaurantRuns) {
 
 const QUALITY_SNAPSHOT_KEY = "scRestaurantQualitySnapshots";
 
-export async function fetchResourceQualities(kinds, errors) {
+export async function fetchWarehouseQualities(kinds, errors) {
   const result = {};
-  const unique = [...new Set(kinds.filter((k) => k != null))];
-  await Promise.all(unique.map(async (kind) => {
-    const batches = await getJson(`/api/v3/resources/${kind}/`, errors);
-    if (!Array.isArray(batches)) return;
-    result[kind] = batches.map((b) => ({
-      quality: b.quality ?? 0,
-      blocked: b.blocked ?? false,
-    }));
-  }));
+  const companies = await getJson("/api/v2/players/me/companies/", errors);
+  if (!Array.isArray(companies) || !companies.length) return result;
+  const companyId = companies[0].id;
+
+  const warehouse = await getJson(`/api/v3/companies/auth-data/${companyId}/`, errors);
+  if (!Array.isArray(warehouse)) return result;
+
+  const kindSet = new Set(kinds.filter((k) => k != null));
+  for (const item of warehouse) {
+    if (!kindSet.has(item.kind)) continue;
+    if (!result[item.kind]) result[item.kind] = [];
+    result[item.kind].push({
+      quality: item.quality ?? 0,
+      blocked: item.blocked ?? false,
+    });
+  }
   return result;
 }
 

@@ -508,7 +508,7 @@
           });
         }
         if (kinds.size) {
-          const rawBatches = await fetchResourceQualities([...kinds], errors);
+          const rawBatches = await fetchWarehouseQualities([...kinds], errors);
           for (const cat of ["saladBar", "mains", "drinks"]) {
             if (Array.isArray(rp[cat])) rp[cat].forEach((item) => {
               if (item.kind == null) return;
@@ -550,20 +550,23 @@
     return false;
   }
   var QUALITY_SNAPSHOT_KEY = "scRestaurantQualitySnapshots";
-  async function fetchResourceQualities(kinds, errors) {
+  async function fetchWarehouseQualities(kinds, errors) {
+    var _a, _b;
     const result = {};
-    const unique = [...new Set(kinds.filter((k) => k != null))];
-    await Promise.all(unique.map(async (kind) => {
-      const batches = await getJson(`/api/v3/resources/${kind}/`, errors);
-      if (!Array.isArray(batches)) return;
-      result[kind] = batches.map((b) => {
-        var _a, _b;
-        return {
-          quality: (_a = b.quality) != null ? _a : 0,
-          blocked: (_b = b.blocked) != null ? _b : false
-        };
+    const companies = await getJson("/api/v2/players/me/companies/", errors);
+    if (!Array.isArray(companies) || !companies.length) return result;
+    const companyId = companies[0].id;
+    const warehouse = await getJson(`/api/v3/companies/auth-data/${companyId}/`, errors);
+    if (!Array.isArray(warehouse)) return result;
+    const kindSet = new Set(kinds.filter((k) => k != null));
+    for (const item of warehouse) {
+      if (!kindSet.has(item.kind)) continue;
+      if (!result[item.kind]) result[item.kind] = [];
+      result[item.kind].push({
+        quality: (_a = item.quality) != null ? _a : 0,
+        blocked: (_b = item.blocked) != null ? _b : false
       });
-    }));
+    }
     return result;
   }
   function computeEffectiveQuality(batches, serving) {
