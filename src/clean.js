@@ -1,7 +1,7 @@
 import { runProfit } from "./runs.js";
 
 export function cleanRestaurantExport(raw, debug = false) {
-  const restaurants = restaurantBuildings(raw.buildings, raw.allRestaurantRuns);
+  const restaurants = restaurantBuildings(raw.buildings, raw.allRestaurantRuns, raw.resources);
   const target = raw.buildingId
     ? restaurants.find((restaurant) => String(restaurant.buildingId) === String(raw.buildingId))
     : null;
@@ -28,6 +28,7 @@ export function cleanRestaurantExport(raw, debug = false) {
   if (debug) {
     clean.debugRaw = {
       buildings: raw.buildings,
+      resources: raw.resources,
       restaurantRuns: raw.restaurantRuns,
       allRestaurantRuns: raw.allRestaurantRuns,
       menuPresets: raw.menuPresets,
@@ -38,18 +39,19 @@ export function cleanRestaurantExport(raw, debug = false) {
   return clean;
 }
 
-export function restaurantBuildings(buildings, allRestaurantRuns = {}) {
-  return cleanRestaurantBuildings(buildings, allRestaurantRuns);
+export function restaurantBuildings(buildings, allRestaurantRuns = {}, resources = null) {
+  return cleanRestaurantBuildings(buildings, allRestaurantRuns, resources);
 }
 
-function cleanRestaurantBuildings(buildings, allRestaurantRuns = {}) {
+function cleanRestaurantBuildings(buildings, allRestaurantRuns = {}, resources = null) {
+  const qualities = resourceQualities(resources);
   return (Array.isArray(buildings) ? buildings : [])
     .filter((building) => building?.restaurantProperties || building?.kind === "r")
-    .map((building) => cleanRestaurant(building, allRestaurantRuns[String(building.id)]))
+    .map((building) => cleanRestaurant(building, allRestaurantRuns[String(building.id)], qualities))
     .filter(Boolean);
 }
 
-function cleanRestaurant(building, runs = []) {
+function cleanRestaurant(building, runs = [], qualities = new Map()) {
   const props = building.restaurantProperties || {};
   const menuPrice = props.menuPrice ?? building.menuPrice ?? null;
   const previousRuns = cleanRuns(runs);
@@ -64,7 +66,7 @@ function cleanRestaurant(building, runs = []) {
     goodService: props.goodService ?? null,
     keepOpen: props.keepOpen ?? null,
     openState: cleanBusy(building.busy),
-    menu: cleanMenu(props),
+    menu: cleanMenu(props, qualities),
     latestRun: previousRuns[0] || null,
     previousRuns,
   };
@@ -89,24 +91,62 @@ function cleanBusy(busy) {
   };
 }
 
-function cleanMenu(props) {
+function cleanMenu(props, qualities) {
   const menu = {};
   for (const key of ["saladBar", "mains", "drinks"]) {
-    if (Array.isArray(props[key])) menu[key] = props[key].map(cleanMenuItem);
+    if (Array.isArray(props[key])) menu[key] = props[key].map((item) => cleanMenuItem(item, qualities));
   }
   return Object.keys(menu).length ? menu : null;
 }
-function cleanMenuItem(item) {
+function cleanMenuItem(item, qualities) {
   if (item && typeof item === "object") {
     /** serving IS the quality (e.g. "TOP", "BOTTOM", "STANDARD") */
     const rawServing = item.serving ?? null;
+    const kind = item.kind ?? item.resource ?? item.id ?? null;
+    const warehouseQuality = chooseQuality(qualities.get(String(kind)), rawServing);
     return {
-      kind: item.kind ?? item.resource ?? item.id ?? null,
+      kind,
       serving: rawServing,
-      quality: item.quality ?? item.rating ?? rawServing,
+      quality: warehouseQuality ?? item.quality ?? item.rating ?? rawServing,
     };
   }
   return { kind: item, serving: null, quality: null };
+}
+
+function resourceQualities(resources) {
+  const result = new Map();
+  for (const resource of resourceList(resources)) {
+    const kind = resourceKind(resource);
+    const quality = resourceQuality(resource);
+    if (kind == null || quality == null) continue;
+    const key = String(kind);
+    result.set(key, [...(result.get(key) || []), quality]);
+  }
+  return result;
+}
+
+function resourceList(resources) {
+  if (Array.isArray(resources)) return resources;
+  if (!resources || typeof resources !== "object") return [];
+  if (Array.isArray(resources.resources)) return resources.resources;
+  if (Array.isArray(resources.items)) return resources.items;
+  return Object.values(resources).flatMap((value) => Array.isArray(value) ? value : []);
+}
+
+function resourceKind(resource) {
+  const nested = resource.resource && typeof resource.resource === "object" ? resource.resource.kind : null;
+  return resource.kind ?? nested ?? resource.resource ?? resource.resourceId ?? resource.id ?? null;
+}
+
+function resourceQuality(resource) {
+  return resource.quality ?? resource.rating ?? resource.q ?? null;
+}
+
+function chooseQuality(qualities, serving) {
+  if (!qualities?.length) return null;
+  if (serving === "TOP") return Math.max(...qualities);
+  if (serving === "BOTTOM") return Math.min(...qualities);
+  return qualities[0];
 }
 
 function cleanRuns(runs) {

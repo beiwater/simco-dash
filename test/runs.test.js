@@ -77,3 +77,37 @@ test("clean export omits auth data and keeps only restaurants on home pages", ()
   assert.equal("authData" in clean, false);
   assert.equal("debugRaw" in clean, false);
 });
+
+test("clean export fills menu Q from captured warehouse resources", () => {
+  const clean = cleanRestaurantExport({
+    downloadedAtUtc: "now",
+    pageUrl: "https://www.simcompanies.com/zh-cn/b/2/",
+    buildingId: "2",
+    buildings: [{
+      id: 2,
+      kind: "r",
+      restaurantProperties: {
+        menuPrice: 65,
+        drinks: [
+          { kind: 117, serving: "TOP" },
+          { kind: 119, serving: "BOTTOM" },
+        ],
+      },
+    }],
+    resources: [
+      { kind: 117, quality: 3 },
+      { kind: 117, quality: 7 },
+      { resource: { kind: 119 }, quality: 2 },
+      { resource: { kind: 119 }, quality: 5 },
+    ],
+    allRestaurantRuns: {},
+    menuPresets: [],
+    restaurantRuns: [],
+    pageSnapshot: {},
+    errors: [],
+    skipped: [],
+  });
+
+  assert.equal(clean.targetRestaurant.menu.drinks[0].quality, 7);
+  assert.equal(clean.targetRestaurant.menu.drinks[1].quality, 2);
+});

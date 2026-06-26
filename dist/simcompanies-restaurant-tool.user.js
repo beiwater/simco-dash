@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SimCompanies Restaurant Tool
 // @namespace    https://www.simcompanies.com/
-// @version      0.1.12
+// @version      0.1.18
 // @description  Preview and download current SimCompanies restaurant API data.
 // @match        https://www.simcompanies.com/*
 // @run-at       document-start
@@ -15,15 +15,21 @@
   var __getOwnPropSymbols = Object.getOwnPropertySymbols;
   var __hasOwnProp = Object.prototype.hasOwnProperty;
   var __propIsEnum = Object.prototype.propertyIsEnumerable;
-  var __defNormalProp = (obj, key, value) => key in obj ? __defProp(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+  var __defNormalProp = (obj, key, value) =>
+    key in obj
+      ? __defProp(obj, key, {
+          enumerable: true,
+          configurable: true,
+          writable: true,
+          value,
+        })
+      : (obj[key] = value);
   var __spreadValues = (a, b) => {
     for (var prop in b || (b = {}))
-      if (__hasOwnProp.call(b, prop))
-        __defNormalProp(a, prop, b[prop]);
+      if (__hasOwnProp.call(b, prop)) __defNormalProp(a, prop, b[prop]);
     if (__getOwnPropSymbols)
       for (var prop of __getOwnPropSymbols(b)) {
-        if (__propIsEnum.call(b, prop))
-          __defNormalProp(a, prop, b[prop]);
+        if (__propIsEnum.call(b, prop)) __defNormalProp(a, prop, b[prop]);
       }
     return a;
   };
@@ -32,7 +38,9 @@
   // src/capture.js
   var captured = {
     buildings: null,
-    restaurantRuns: /* @__PURE__ */ new Map()
+    restaurantRuns: /* @__PURE__ */ new Map(),
+    authData: null,
+    resources: null,
   };
   var listeners = [];
   function startCapture() {
@@ -42,8 +50,12 @@
   function capturedSnapshot(buildingId) {
     return {
       buildings: captured.buildings,
-      restaurantRuns: buildingId ? captured.restaurantRuns.get(String(buildingId)) || null : null,
-      allRestaurantRuns: Object.fromEntries(captured.restaurantRuns)
+      restaurantRuns: buildingId
+        ? captured.restaurantRuns.get(String(buildingId)) || null
+        : null,
+      allRestaurantRuns: Object.fromEntries(captured.restaurantRuns),
+      authData: captured.authData,
+      resources: captured.resources,
     };
   }
   function waitForCapture(buildingId, timeout = 1500) {
@@ -67,26 +79,34 @@
   }
   function remember(url, data) {
     const path = String(url);
-    if (path.includes("/api/v2/companies/me/buildings/")) captured.buildings = data;
-    const match = path.match(/\/api\/v2\/companies\/buildings\/(\d+)\/restaurant-runs\//);
+    if (path.includes("/api/v3/companies/auth-data/")) captured.authData = data;
+    if (path.match(/\/api\/v3\/resources\/\d+\//)) captured.resources = data;
+    if (path.includes("/api/v2/companies/me/buildings/"))
+      captured.buildings = data;
+    const match = path.match(
+      /\/api\/v2\/companies\/buildings\/(\d+)\/restaurant-runs\//,
+    );
     if (match) captured.restaurantRuns.set(match[1], data);
     listeners.slice().forEach((listener) => listener());
   }
   async function rememberResponse(url, response) {
     var _a;
     if (!(response == null ? void 0 : response.ok)) return;
-    const type = ((_a = response.headers) == null ? void 0 : _a.get("content-type")) || "";
+    const type =
+      ((_a = response.headers) == null ? void 0 : _a.get("content-type")) || "";
     if (!type.includes("json")) return;
     try {
       remember(url, await response.clone().json());
-    } catch (_) {
-    }
+    } catch (_) {}
   }
   function hookFetch() {
     const original = window.fetch;
     if (original.__scRestaurantCapture) return;
-    window.fetch = async function(input, init2) {
-      const url = typeof input === "string" ? input : (input == null ? void 0 : input.url) || "";
+    window.fetch = async function (input, init2) {
+      const url =
+        typeof input === "string"
+          ? input
+          : (input == null ? void 0 : input.url) || "";
       const response = await original.call(this, input, init2);
       rememberResponse(url, response);
       return response;
@@ -100,7 +120,7 @@
       const xhr = new Original();
       let url = "";
       const open = xhr.open;
-      xhr.open = function(_method, requestUrl, ...args) {
+      xhr.open = function (_method, requestUrl, ...args) {
         url = String(requestUrl || "");
         return open.call(xhr, _method, requestUrl, ...args);
       };
@@ -109,8 +129,7 @@
         if (xhr.status !== 200 || !type.includes("json")) return;
         try {
           remember(url, JSON.parse(xhr.responseText));
-        } catch (_) {
-        }
+        } catch (_) {}
       });
       return xhr;
     }
@@ -124,7 +143,9 @@
   function runProfit(run) {
     if (run.profit != null) return run.profit;
     if (run.revenue == null) return "";
-    return Number(run.revenue || 0) - Number(run.cogs || 0) - Number(run.wages || 0);
+    return (
+      Number(run.revenue || 0) - Number(run.cogs || 0) - Number(run.wages || 0)
+    );
   }
   function previewRuns(runs, limit = 8) {
     return (Array.isArray(runs) ? runs : []).slice(0, limit).map(formatRun);
@@ -151,19 +172,30 @@
   }
   function runSummary(runs) {
     var _a;
-    const rows = (Array.isArray(runs) ? runs : []).filter((run) => run.resolved !== false);
-    const occupancies = rows.map((run) => run.occupancy).filter((value) => typeof value === "number");
-    const profits = rows.map((run) => {
-      var _a2;
-      return (_a2 = run.profit) != null ? _a2 : runProfit(run);
-    }).filter((value) => typeof value === "number");
+    const rows = (Array.isArray(runs) ? runs : []).filter(
+      (run) => run.resolved !== false,
+    );
+    const occupancies = rows
+      .map((run) => run.occupancy)
+      .filter((value) => typeof value === "number");
+    const profits = rows
+      .map((run) => {
+        var _a2;
+        return (_a2 = run.profit) != null ? _a2 : runProfit(run);
+      })
+      .filter((value) => typeof value === "number");
     return {
       count: Array.isArray(runs) ? runs.length : 0,
       averageOccupancy: average(occupancies),
       averageProfit: average(profits),
       bestProfit: profits.length ? Math.max(...profits) : null,
       worstProfit: profits.length ? Math.min(...profits) : null,
-      currentStatus: ((_a = runs == null ? void 0 : runs[0]) == null ? void 0 : _a.resolved) === false ? "\u8425\u4E1A\u4E2D / \u672A\u7ED3\u7B97" : "\u5DF2\u7ED3\u7B97"
+      currentStatus:
+        ((_a = runs == null ? void 0 : runs[0]) == null
+          ? void 0
+          : _a.resolved) === false
+          ? "\u8425\u4E1A\u4E2D / \u672A\u7ED3\u7B97"
+          : "\u5DF2\u7ED3\u7B97",
     };
   }
   function formatRun(run, index) {
@@ -181,11 +213,12 @@
       menuPrice: run.menuPrice == null ? "" : `$${money.format(run.menuPrice)}`,
       cogs: run.cogs == null ? "" : `$${money.format(run.cogs)}`,
       wages: run.wages == null ? "" : `$${money.format(run.wages)}`,
-      totalCost: runTotalCost(run) === "" ? "" : `$${money.format(runTotalCost(run))}`,
+      totalCost:
+        runTotalCost(run) === "" ? "" : `$${money.format(runTotalCost(run))}`,
       revenue: run.revenue == null ? "" : `$${money.format(run.revenue)}`,
       profit: profit === "" ? "" : `$${money.format(profit)}`,
       profitMargin: margin === "" ? "" : formatPercent(margin),
-      review: run.review || ""
+      review: run.review || "",
     };
   }
   function formatMoney(value) {
@@ -207,7 +240,11 @@
   }
   function ratingChange(run) {
     var _a;
-    if (run.rating != null && run.newRating != null && run.rating !== run.newRating) {
+    if (
+      run.rating != null &&
+      run.newRating != null &&
+      run.rating !== run.newRating
+    ) {
       return `${Number(run.rating).toFixed(2)} -> ${Number(run.newRating).toFixed(2)}`;
     }
     const rating = (_a = run.newRating) != null ? _a : run.rating;
@@ -220,8 +257,17 @@
 
   // src/clean.js
   function cleanRestaurantExport(raw, debug = false) {
-    const restaurants = restaurantBuildings(raw.buildings, raw.allRestaurantRuns);
-    const target = raw.buildingId ? restaurants.find((restaurant) => String(restaurant.buildingId) === String(raw.buildingId)) : null;
+    const restaurants = restaurantBuildings(
+      raw.buildings,
+      raw.allRestaurantRuns,
+      raw.resources,
+    );
+    const target = raw.buildingId
+      ? restaurants.find(
+          (restaurant) =>
+            String(restaurant.buildingId) === String(raw.buildingId),
+        )
+      : null;
     const previousRuns = cleanRuns(raw.restaurantRuns);
     const latestRun = previousRuns[0] || null;
     const base = {
@@ -230,35 +276,75 @@
         source: "simcompanies",
         pageUrl: raw.pageUrl,
         buildingId: raw.buildingId || null,
-        mode: raw.buildingId ? "building" : "all-restaurants"
+        mode: raw.buildingId ? "building" : "all-restaurants",
       },
-      summary: summaryFor(raw.buildingId ? target : null, previousRuns, restaurants),
+      summary: summaryFor(
+        raw.buildingId ? target : null,
+        previousRuns,
+        restaurants,
+      ),
       menuPresets: raw.menuPresets || [],
       errors: raw.errors,
-      skipped: raw.skipped
+      skipped: raw.skipped,
     };
-    const clean = raw.buildingId ? __spreadProps(__spreadValues({}, base), { targetRestaurant: target, latestRun, previousRuns }) : __spreadProps(__spreadValues({}, base), { restaurants });
+    const clean = raw.buildingId
+      ? __spreadProps(__spreadValues({}, base), {
+          targetRestaurant: target,
+          latestRun,
+          previousRuns,
+        })
+      : __spreadProps(__spreadValues({}, base), { restaurants });
     if (debug) {
       clean.debugRaw = {
         buildings: raw.buildings,
+        resources: raw.resources,
         restaurantRuns: raw.restaurantRuns,
         allRestaurantRuns: raw.allRestaurantRuns,
         menuPresets: raw.menuPresets,
-        pageSnapshot: raw.pageSnapshot
+        pageSnapshot: raw.pageSnapshot,
       };
     }
     return clean;
   }
-  function restaurantBuildings(buildings, allRestaurantRuns = {}) {
-    return cleanRestaurantBuildings(buildings, allRestaurantRuns);
+  function restaurantBuildings(
+    buildings,
+    allRestaurantRuns = {},
+    resources = null,
+  ) {
+    return cleanRestaurantBuildings(buildings, allRestaurantRuns, resources);
   }
-  function cleanRestaurantBuildings(buildings, allRestaurantRuns = {}) {
-    return (Array.isArray(buildings) ? buildings : []).filter((building) => (building == null ? void 0 : building.restaurantProperties) || (building == null ? void 0 : building.kind) === "r").map((building) => cleanRestaurant(building, allRestaurantRuns[String(building.id)])).filter(Boolean);
+  function cleanRestaurantBuildings(
+    buildings,
+    allRestaurantRuns = {},
+    resources = null,
+  ) {
+    const qualities = resourceQualities(resources);
+    return (Array.isArray(buildings) ? buildings : [])
+      .filter(
+        (building) =>
+          (building == null ? void 0 : building.restaurantProperties) ||
+          (building == null ? void 0 : building.kind) === "r",
+      )
+      .map((building) =>
+        cleanRestaurant(
+          building,
+          allRestaurantRuns[String(building.id)],
+          qualities,
+        ),
+      )
+      .filter(Boolean);
   }
-  function cleanRestaurant(building, runs = []) {
+  function cleanRestaurant(
+    building,
+    runs = [],
+    qualities = /* @__PURE__ */ new Map(),
+  ) {
     var _a, _b, _c, _d, _e, _f, _g, _h, _i;
     const props = building.restaurantProperties || {};
-    const menuPrice = (_b = (_a = props.menuPrice) != null ? _a : building.menuPrice) != null ? _b : null;
+    const menuPrice =
+      (_b = (_a = props.menuPrice) != null ? _a : building.menuPrice) != null
+        ? _b
+        : null;
     const previousRuns = cleanRuns(runs);
     return {
       buildingId: (_c = building.id) != null ? _c : null,
@@ -271,9 +357,9 @@
       goodService: (_h = props.goodService) != null ? _h : null,
       keepOpen: (_i = props.keepOpen) != null ? _i : null,
       openState: cleanBusy(building.busy),
-      menu: cleanMenu(props),
+      menu: cleanMenu(props, qualities),
       latestRun: previousRuns[0] || null,
-      previousRuns
+      previousRuns,
     };
   }
   function cleanBusy(busy) {
@@ -281,7 +367,10 @@
     if (!busy) return null;
     const started = busy.started || null;
     const duration = (_a = busy.duration) != null ? _a : null;
-    const endsAtUtc = started && duration != null ? new Date(new Date(started).getTime() + duration * 1e3).toISOString() : null;
+    const endsAtUtc =
+      started && duration != null
+        ? new Date(new Date(started).getTime() + duration * 1e3).toISOString()
+        : null;
     return {
       id: (_b = busy.id) != null ? _b : null,
       started,
@@ -290,27 +379,100 @@
       restaurantOpen: (_c = busy.restaurant_open) != null ? _c : null,
       category: (_d = busy.category) != null ? _d : null,
       accelerationFactor: (_e = busy.accelerationFactor) != null ? _e : null,
-      manualResolve: (_f = busy.manualResolve) != null ? _f : null
+      manualResolve: (_f = busy.manualResolve) != null ? _f : null,
     };
   }
-  function cleanMenu(props) {
+  function cleanMenu(props, qualities) {
     const menu = {};
     for (const key of ["saladBar", "mains", "drinks"]) {
-      if (Array.isArray(props[key])) menu[key] = props[key].map(cleanMenuItem);
+      if (Array.isArray(props[key]))
+        menu[key] = props[key].map((item) => cleanMenuItem(item, qualities));
     }
     return Object.keys(menu).length ? menu : null;
   }
-  function cleanMenuItem(item) {
+  function cleanMenuItem(item, qualities) {
     var _a, _b, _c, _d, _e, _f;
     if (item && typeof item === "object") {
       const rawServing = (_a = item.serving) != null ? _a : null;
+      const kind =
+        (_d =
+          (_c = (_b = item.kind) != null ? _b : item.resource) != null
+            ? _c
+            : item.id) != null
+          ? _d
+          : null;
+      const warehouseQuality = chooseQuality(
+        qualities.get(String(kind)),
+        rawServing,
+      );
       return {
-        kind: (_d = (_c = (_b = item.kind) != null ? _b : item.resource) != null ? _c : item.id) != null ? _d : null,
+        kind,
         serving: rawServing,
-        quality: (_f = (_e = item.quality) != null ? _e : item.rating) != null ? _f : rawServing
+        quality:
+          (_f =
+            (_e = warehouseQuality != null ? warehouseQuality : item.quality) !=
+            null
+              ? _e
+              : item.rating) != null
+            ? _f
+            : rawServing,
       };
     }
     return { kind: item, serving: null, quality: null };
+  }
+  function resourceQualities(resources) {
+    const result = /* @__PURE__ */ new Map();
+    for (const resource of resourceList(resources)) {
+      const kind = resourceKind(resource);
+      const quality = resourceQuality(resource);
+      if (kind == null || quality == null) continue;
+      const key = String(kind);
+      result.set(key, [...(result.get(key) || []), quality]);
+    }
+    return result;
+  }
+  function resourceList(resources) {
+    if (Array.isArray(resources)) return resources;
+    if (!resources || typeof resources !== "object") return [];
+    if (Array.isArray(resources.resources)) return resources.resources;
+    if (Array.isArray(resources.items)) return resources.items;
+    return Object.values(resources).flatMap((value) =>
+      Array.isArray(value) ? value : [],
+    );
+  }
+  function resourceKind(resource) {
+    var _a, _b, _c, _d, _e;
+    const nested =
+      resource.resource && typeof resource.resource === "object"
+        ? resource.resource.kind
+        : null;
+    return (_e =
+      (_d =
+        (_c =
+          (_b = (_a = resource.kind) != null ? _a : nested) != null
+            ? _b
+            : resource.resource) != null
+          ? _c
+          : resource.resourceId) != null
+        ? _d
+        : resource.id) != null
+      ? _e
+      : null;
+  }
+  function resourceQuality(resource) {
+    var _a, _b, _c;
+    return (_c =
+      (_b = (_a = resource.quality) != null ? _a : resource.rating) != null
+        ? _b
+        : resource.q) != null
+      ? _c
+      : null;
+  }
+  function chooseQuality(qualities, serving) {
+    if (!(qualities == null ? void 0 : qualities.length)) return null;
+    if (serving === "TOP") return Math.max(...qualities);
+    if (serving === "BOTTOM") return Math.min(...qualities);
+    return qualities[0];
   }
   function cleanRuns(runs) {
     return (Array.isArray(runs) ? runs : []).map((run) => {
@@ -330,7 +492,7 @@
         totalCost: totalCost(run),
         profitMargin: profitMargin(run),
         newRating: (_k = run.newRating) != null ? _k : null,
-        review: run.review || null
+        review: run.review || null,
       };
     });
   }
@@ -347,36 +509,61 @@
   function summaryFor(targetRestaurant, runs, restaurants) {
     var _a, _b, _c, _d, _e, _f, _g, _h, _i;
     const latest = runs[0] || {};
-    return targetRestaurant ? {
-      restaurantType: targetRestaurant.isLuxury ? "luxury" : "economy",
-      size: targetRestaurant.size,
-      menuPrice: targetRestaurant.menuPrice,
-      currentRating: (_c = (_b = (_a = targetRestaurant.rating) != null ? _a : latest.newRating) != null ? _b : latest.rating) != null ? _c : null,
-      lastOccupancy: (_e = (_d = latest.occupancy) != null ? _d : targetRestaurant.occupancy) != null ? _e : null,
-      lastRevenue: (_f = latest.revenue) != null ? _f : null,
-      lastProfit: (_g = latest.profit) != null ? _g : null,
-      currentCycleCogs: (_h = latest.cogs) != null ? _h : null,
-      currentCycleWages: (_i = latest.wages) != null ? _i : null
-    } : {
-      restaurantCount: restaurants.length,
-      luxuryCount: restaurants.filter((restaurant) => restaurant.isLuxury).length
-    };
+    return targetRestaurant
+      ? {
+          restaurantType: targetRestaurant.isLuxury ? "luxury" : "economy",
+          size: targetRestaurant.size,
+          menuPrice: targetRestaurant.menuPrice,
+          currentRating:
+            (_c =
+              (_b =
+                (_a = targetRestaurant.rating) != null
+                  ? _a
+                  : latest.newRating) != null
+                ? _b
+                : latest.rating) != null
+              ? _c
+              : null,
+          lastOccupancy:
+            (_e =
+              (_d = latest.occupancy) != null
+                ? _d
+                : targetRestaurant.occupancy) != null
+              ? _e
+              : null,
+          lastRevenue: (_f = latest.revenue) != null ? _f : null,
+          lastProfit: (_g = latest.profit) != null ? _g : null,
+          currentCycleCogs: (_h = latest.cogs) != null ? _h : null,
+          currentCycleWages: (_i = latest.wages) != null ? _i : null,
+        }
+      : {
+          restaurantCount: restaurants.length,
+          luxuryCount: restaurants.filter((restaurant) => restaurant.isLuxury)
+            .length,
+        };
   }
 
   // src/page.js
   var SELECTORS = {
-    panel: "#page > div > div > div > div.col-md-9.col-sm-8 > div > div > div > div:nth-child(2)",
-    summary: "#page > div > div > div > div.col-md-9.col-sm-8 > div > div > div > div:nth-child(2) > div.row > div:nth-child(1)",
-    chart: "#page > div > div > div > div.col-md-9.col-sm-8 > div > div > div > div:nth-child(2) > div.row > div:nth-child(2) > div > div > div:nth-child(1) > canvas",
-    historyA: "#page > div > div > div > div.col-md-9.col-sm-8 > div > div > div > div:nth-child(4)",
-    historyB: "#page > div > div > div > div.col-md-9.col-sm-8 > div > div > div > div:nth-child(5)"
+    panel:
+      "#page > div > div > div > div.col-md-9.col-sm-8 > div > div > div > div:nth-child(2)",
+    summary:
+      "#page > div > div > div > div.col-md-9.col-sm-8 > div > div > div > div:nth-child(2) > div.row > div:nth-child(1)",
+    chart:
+      "#page > div > div > div > div.col-md-9.col-sm-8 > div > div > div > div:nth-child(2) > div.row > div:nth-child(2) > div > div > div:nth-child(1) > canvas",
+    historyA:
+      "#page > div > div > div > div.col-md-9.col-sm-8 > div > div > div > div:nth-child(4)",
+    historyB:
+      "#page > div > div > div > div.col-md-9.col-sm-8 > div > div > div > div:nth-child(5)",
   };
   function findInlineMount(doc) {
     const restaurantPanel = doc.querySelector(SELECTORS.panel);
     if (restaurantPanel == null ? void 0 : restaurantPanel.parentElement) {
       return { target: restaurantPanel, method: "before" };
     }
-    const mainColumn = doc.querySelector("#page .col-md-9.col-sm-8") || doc.querySelector("#page");
+    const mainColumn =
+      doc.querySelector("#page .col-md-9.col-sm-8") ||
+      doc.querySelector("#page");
     if (mainColumn) {
       return { target: mainColumn, method: "prepend" };
     }
@@ -384,12 +571,29 @@
   }
   function currentBuildingId(pathname) {
     var _a, _b;
-    return (_b = (_a = pathname.match(/\/b\/(\d+)(?:\/|$)/)) == null ? void 0 : _a[1]) != null ? _b : null;
+    return (_b =
+      (_a = pathname.match(/\/b\/(\d+)(?:\/|$)/)) == null ? void 0 : _a[1]) !=
+      null
+      ? _b
+      : null;
   }
   function scrollToHistoricalRun(run, doc = document) {
-    const sections = [SELECTORS.historyA, SELECTORS.historyB].map((selector) => doc.querySelector(selector)).filter(Boolean);
-    const terms = [run.review, run.menuPrice, run.revenue, run.newRating, run.rating].filter((value) => value !== null && value !== void 0 && value !== "").map(String);
-    const target = sections.find((section) => terms.some((term) => section.textContent.includes(term))) || sections[0];
+    const sections = [SELECTORS.historyA, SELECTORS.historyB]
+      .map((selector) => doc.querySelector(selector))
+      .filter(Boolean);
+    const terms = [
+      run.review,
+      run.menuPrice,
+      run.revenue,
+      run.newRating,
+      run.rating,
+    ]
+      .filter((value) => value !== null && value !== void 0 && value !== "")
+      .map(String);
+    const target =
+      sections.find((section) =>
+        terms.some((term) => section.textContent.includes(term)),
+      ) || sections[0];
     if (!target) return false;
     target.scrollIntoView({ behavior: "smooth", block: "center" });
     target.classList.add("sc-rt-highlight");
@@ -402,9 +606,11 @@
       if (!el) return null;
       const rect = el.getBoundingClientRect();
       return {
-        text: (el.innerText || el.textContent || "").replace(/\s+/g, " ").trim(),
+        text: (el.innerText || el.textContent || "")
+          .replace(/\s+/g, " ")
+          .trim(),
         width: Math.round(rect.width),
-        height: Math.round(rect.height)
+        height: Math.round(rect.height),
       };
     };
     return {
@@ -412,7 +618,7 @@
       summary: read(SELECTORS.summary),
       chart: read(SELECTORS.chart),
       historyA: read(SELECTORS.historyA),
-      historyB: read(SELECTORS.historyB)
+      historyB: read(SELECTORS.historyB),
     };
   }
 
@@ -429,22 +635,30 @@
     if (!(restaurant == null ? void 0 : restaurant.menu)) return null;
     const preset = {
       id: String(Date.now()),
-      name: name || `${restaurant.name || "\u9910\u9986"} ${(/* @__PURE__ */ new Date()).toLocaleString()}`,
-      savedAtUtc: (/* @__PURE__ */ new Date()).toISOString(),
+      name:
+        name ||
+        `${restaurant.name || "\u9910\u9986"} ${/* @__PURE__ */ new Date().toLocaleString()}`,
+      savedAtUtc: /* @__PURE__ */ new Date().toISOString(),
       sourceBuildingId: restaurant.buildingId,
       size: restaurant.size,
       isLuxury: restaurant.isLuxury,
       menuPrice: restaurant.menuPrice,
       goodService: restaurant.goodService,
       keepOpen: restaurant.keepOpen,
-      menu: restaurant.menu
+      menu: restaurant.menu,
     };
-    const next = [preset, ...menuPresets().filter((item) => item.name !== preset.name)].slice(0, 50);
+    const next = [
+      preset,
+      ...menuPresets().filter((item) => item.name !== preset.name),
+    ].slice(0, 50);
     localStorage.setItem(KEY, JSON.stringify(next));
     return preset;
   }
   function deleteMenuPreset(id) {
-    localStorage.setItem(KEY, JSON.stringify(menuPresets().filter((preset) => preset.id !== id)));
+    localStorage.setItem(
+      KEY,
+      JSON.stringify(menuPresets().filter((preset) => preset.id !== id)),
+    );
   }
 
   // src/api.js
@@ -453,7 +667,7 @@
     try {
       response = await fetch(path, {
         credentials: "include",
-        headers: { Accept: "application/json" }
+        headers: { Accept: "application/json" },
       });
     } catch (error) {
       errors.push({ url: path, error: String(error) });
@@ -467,34 +681,63 @@
     try {
       return JSON.parse(text);
     } catch (error) {
-      errors.push({ url: path, status: response.status, response: text, error: String(error) });
+      errors.push({
+        url: path,
+        status: response.status,
+        response: text,
+        error: String(error),
+      });
       return null;
     }
   }
   async function collectRestaurantData(options = {}) {
     const errors = [];
     const skipped = [];
-    const downloadedAtUtc = (/* @__PURE__ */ new Date()).toISOString();
+    const downloadedAtUtc = /* @__PURE__ */ new Date().toISOString();
     const buildingId = currentBuildingId(location.pathname);
     const pageSnapshot = readPageSnapshot(document);
     const before = capturedSnapshot(buildingId);
-    const buildings = before.buildings || await getJson("/api/v2/companies/me/buildings/", errors);
-    const restaurantRuns = buildingId ? before.restaurantRuns || await getJson(`/api/v2/companies/buildings/${buildingId}/restaurant-runs/`, errors) : (skipped.push({ name: "restaurantRuns", reason: "missing buildingId" }), []);
-    const after = buildings && (restaurantRuns || !buildingId) ? capturedSnapshot(buildingId) : await waitForCapture(buildingId);
+    const buildings =
+      before.buildings ||
+      (await getJson("/api/v2/companies/me/buildings/", errors));
+    const restaurantRuns = buildingId
+      ? before.restaurantRuns ||
+        (await getJson(
+          `/api/v2/companies/buildings/${buildingId}/restaurant-runs/`,
+          errors,
+        ))
+      : (skipped.push({ name: "restaurantRuns", reason: "missing buildingId" }),
+        []);
+    const after =
+      buildings && (restaurantRuns || !buildingId)
+        ? capturedSnapshot(buildingId)
+        : await waitForCapture(buildingId);
     const finalBuildings = buildings || after.buildings;
-    const allRestaurantRuns = buildingId || !finalBuildings ? {} : await fetchAllRestaurantRuns(finalBuildings, before.allRestaurantRuns, errors);
+    const resources = before.resources || after.resources;
+    const allRestaurantRuns =
+      buildingId || !finalBuildings
+        ? {}
+        : await fetchAllRestaurantRuns(
+            finalBuildings,
+            before.allRestaurantRuns,
+            errors,
+          );
     const finalRestaurantRuns = restaurantRuns || after.restaurantRuns || [];
     const raw = {
       downloadedAtUtc,
       pageUrl: location.href,
       buildingId,
       buildings: finalBuildings,
+      resources,
       restaurantRuns: finalRestaurantRuns,
       allRestaurantRuns,
       menuPresets: menuPresets(),
       pageSnapshot,
-      errors: errors.filter((error) => !isRecoveredError(error, finalBuildings, finalRestaurantRuns)),
-      skipped
+      errors: errors.filter(
+        (error) =>
+          !isRecoveredError(error, finalBuildings, finalRestaurantRuns),
+      ),
+      skipped,
     };
     return cleanRestaurantExport(raw, options.debug);
   }
@@ -503,13 +746,19 @@
     for (const restaurant of restaurantBuildings(buildings)) {
       const id = String(restaurant.buildingId);
       if (result[id]) continue;
-      result[id] = await getJson(`/api/v2/companies/buildings/${id}/restaurant-runs/`, errors) || [];
+      result[id] =
+        (await getJson(
+          `/api/v2/companies/buildings/${id}/restaurant-runs/`,
+          errors,
+        )) || [];
     }
     return result;
   }
   function isRecoveredError(error, buildings, restaurantRuns) {
-    if (buildings && error.url === "/api/v2/companies/me/buildings/") return true;
-    if (restaurantRuns.length && error.url.includes("/restaurant-runs/")) return true;
+    if (buildings && error.url === "/api/v2/companies/me/buildings/")
+      return true;
+    if (restaurantRuns.length && error.url.includes("/restaurant-runs/"))
+      return true;
     return false;
   }
 
@@ -520,7 +769,10 @@
   function downloadJson(data) {
     var _a, _b;
     const stamp = utcFileStamp(/* @__PURE__ */ new Date());
-    const id = ((_a = data.meta) == null ? void 0 : _a.buildingId) || ((_b = data.meta) == null ? void 0 : _b.mode) || "restaurants";
+    const id =
+      ((_a = data.meta) == null ? void 0 : _a.buildingId) ||
+      ((_b = data.meta) == null ? void 0 : _b.mode) ||
+      "restaurants";
     const blob = new Blob([JSON.stringify(data)]);
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
@@ -547,11 +799,13 @@
     132: { name: "\u9E21\u5C3E\u9152", type: 4 },
     124: { name: "\u6A59\u6C41", type: 4 },
     125: { name: "\u82F9\u679C\u6C41", type: 4 },
-    126: { name: "\u59DC\u6C41\u5564\u9152", type: 4 }
+    126: { name: "\u59DC\u6C41\u5564\u9152", type: 4 },
   };
   function foodName(kind) {
     var _a, _b;
-    return (_b = (_a = foodBase[kind]) == null ? void 0 : _a.name) != null ? _b : null;
+    return (_b = (_a = foodBase[kind]) == null ? void 0 : _a.name) != null
+      ? _b
+      : null;
   }
 
   // src/ui.js
@@ -601,11 +855,19 @@
       panel.hidden = true;
     });
     refresh.addEventListener("click", async () => {
-      latest = await withBusy(refresh, status, "\u5237\u65B0\u4E2D...", () => collectRestaurantData({ debug: debug.checked }));
+      latest = await withBusy(refresh, status, "\u5237\u65B0\u4E2D...", () =>
+        collectRestaurantData({ debug: debug.checked }),
+      );
       renderPreview(body, status, latest);
     });
     download.addEventListener("click", async () => {
-      latest || (latest = await withBusy(download, status, "\u4E0B\u8F7D\u524D\u5237\u65B0\u4E2D...", () => collectRestaurantData({ debug: debug.checked })));
+      latest ||
+        (latest = await withBusy(
+          download,
+          status,
+          "\u4E0B\u8F7D\u524D\u5237\u65B0\u4E2D...",
+          () => collectRestaurantData({ debug: debug.checked }),
+        ));
       downloadJson(latest);
       status.textContent = "\u5DF2\u4E0B\u8F7D JSON";
     });
@@ -627,7 +889,12 @@
       existing == null ? void 0 : existing.remove();
       return;
     }
-    if ((existing == null ? void 0 : existing.dataset.path) === location.pathname && existing.isConnected) return;
+    if (
+      (existing == null ? void 0 : existing.dataset.path) ===
+        location.pathname &&
+      existing.isConnected
+    )
+      return;
     existing == null ? void 0 : existing.remove();
     const card = document.createElement("section");
     card.id = inlineId;
@@ -656,11 +923,19 @@
     const debug = root.querySelector(".sc-rt-debug-input");
     let latest = null;
     refresh.addEventListener("click", async () => {
-      latest = await withBusy(refresh, status, "\u5237\u65B0\u4E2D...", () => collectRestaurantData({ debug: debug.checked }));
+      latest = await withBusy(refresh, status, "\u5237\u65B0\u4E2D...", () =>
+        collectRestaurantData({ debug: debug.checked }),
+      );
       renderPreview(body, status, latest);
     });
     download.addEventListener("click", async () => {
-      latest || (latest = await withBusy(download, status, "\u4E0B\u8F7D\u524D\u5237\u65B0\u4E2D...", () => collectRestaurantData({ debug: debug.checked })));
+      latest ||
+        (latest = await withBusy(
+          download,
+          status,
+          "\u4E0B\u8F7D\u524D\u5237\u65B0\u4E2D...",
+          () => collectRestaurantData({ debug: debug.checked }),
+        ));
       downloadJson(latest);
       status.textContent = "\u5DF2\u4E0B\u8F7D JSON";
     });
@@ -680,8 +955,12 @@
   function renderPreview(body, status, data) {
     const runs = data.previousRuns || [];
     const rows = previewRuns(runs);
-    const skipped = data.skipped.map((item) => `${item.name}: ${item.reason}`).join("; ");
-    const errors = data.errors.map((item) => `${item.url} ${item.status}`).join("; ");
+    const skipped = data.skipped
+      .map((item) => `${item.name}: ${item.reason}`)
+      .join("; ");
+    const errors = data.errors
+      .map((item) => `${item.url} ${item.status}`)
+      .join("; ");
     status.textContent = `${data.meta.mode === "building" ? `\u5EFA\u7B51 ${data.meta.buildingId}` : "\u5168\u90E8\u9910\u5385"} \xB7 ${data.meta.generatedAtUtc}`;
     if (data.meta.mode === "all-restaurants") {
       body.innerHTML = renderRestaurantList(data, skipped, errors);
@@ -699,15 +978,24 @@
     <table>
       <thead><tr><th>\u65F6\u95F4</th><th>\u72B6\u6001</th><th>\u8BC4\u5206</th><th>\u4E0A\u5EA7</th><th>\u83DC\u5355</th><th>COGS</th><th>\u5DE5\u8D44</th><th>\u603B\u6210\u672C</th><th>\u6536\u5165</th><th>\u5229\u6DA6</th><th>\u5229\u6DA6\u7387</th></tr></thead>
       <tbody>
-        ${rows.length ? rows.map(
-      (row) => `<tr class="sc-rt-run" data-run="${row.index}"><td title="${escapeHtml(row.fullDatetime)}">${escapeHtml(row.datetime)}</td><td><span class="sc-rt-badge ${badgeClass(row.status)}">${escapeHtml(row.status)}</span></td><td>${escapeHtml(row.rating)}</td><td>${escapeHtml(row.occupancy)}</td><td>${escapeHtml(row.menuPrice)}</td><td>${escapeHtml(row.cogs)}</td><td>${escapeHtml(row.wages)}</td><td>${escapeHtml(row.totalCost)}</td><td>${escapeHtml(row.revenue)}</td><td>${escapeHtml(row.profit)}</td><td>${escapeHtml(row.profitMargin)}</td></tr>`
-    ).join("") : `<tr><td colspan="11">\u6CA1\u6709 restaurant runs \u6570\u636E</td></tr>`}
+        ${
+          rows.length
+            ? rows
+                .map(
+                  (row) =>
+                    `<tr class="sc-rt-run" data-run="${row.index}"><td title="${escapeHtml(row.fullDatetime)}">${escapeHtml(row.datetime)}</td><td><span class="sc-rt-badge ${badgeClass(row.status)}">${escapeHtml(row.status)}</span></td><td>${escapeHtml(row.rating)}</td><td>${escapeHtml(row.occupancy)}</td><td>${escapeHtml(row.menuPrice)}</td><td>${escapeHtml(row.cogs)}</td><td>${escapeHtml(row.wages)}</td><td>${escapeHtml(row.totalCost)}</td><td>${escapeHtml(row.revenue)}</td><td>${escapeHtml(row.profit)}</td><td>${escapeHtml(row.profitMargin)}</td></tr>`,
+                )
+                .join("")
+            : `<tr><td colspan="11">\u6CA1\u6709 restaurant runs \u6570\u636E</td></tr>`
+        }
       </tbody>
     </table>
     <div class="sc-rt-detail"></div>
   `;
     body.querySelectorAll(".sc-rt-run").forEach((row) => {
-      row.addEventListener("click", () => showRunDetail(body, rows[Number(row.dataset.run)]));
+      row.addEventListener("click", () =>
+        showRunDetail(body, rows[Number(row.dataset.run)]),
+      );
     });
     bindPresetPanel(body, data);
   }
@@ -721,17 +1009,28 @@
     <table>
       <thead><tr><th>ID</th><th>\u540D\u79F0</th><th>\u89C4\u6A21</th><th>\u7C7B\u578B</th><th>\u8BC4\u5206</th><th>\u83DC\u5355</th><th>\u4E0A\u5EA7</th><th>\u5F00\u95E8</th><th>\u4E0A\u4E00\u8F6E\u5229\u6DA6</th></tr></thead>
       <tbody>
-        ${data.restaurants.length ? data.restaurants.map((restaurant) => {
-      var _a, _b;
-      return `<tr><td>${escapeHtml(restaurant.buildingId)}</td><td>${escapeHtml(restaurant.name)}</td><td>${escapeHtml(restaurant.size)}</td><td>${restaurant.isLuxury ? "\u8C6A\u534E" : "\u7ECF\u6D4E"}</td><td>${escapeHtml(restaurant.rating)}</td><td>${escapeHtml(restaurant.menuPrice)}</td><td>${escapeHtml(formatPercent(restaurant.occupancy))}</td><td>${((_a = restaurant.openState) == null ? void 0 : _a.restaurantOpen) ? "\u8425\u4E1A\u4E2D" : "--"}</td><td>${escapeHtml(formatMoney((_b = restaurant.latestRun) == null ? void 0 : _b.profit))}</td></tr>`;
-    }).join("") : `<tr><td colspan="9">\u6CA1\u6709\u9910\u5385\u6570\u636E</td></tr>`}
+        ${
+          data.restaurants.length
+            ? data.restaurants
+                .map((restaurant) => {
+                  var _a, _b;
+                  return `<tr><td>${escapeHtml(restaurant.buildingId)}</td><td>${escapeHtml(restaurant.name)}</td><td>${escapeHtml(restaurant.size)}</td><td>${restaurant.isLuxury ? "\u8C6A\u534E" : "\u7ECF\u6D4E"}</td><td>${escapeHtml(restaurant.rating)}</td><td>${escapeHtml(restaurant.menuPrice)}</td><td>${escapeHtml(formatPercent(restaurant.occupancy))}</td><td>${((_a = restaurant.openState) == null ? void 0 : _a.restaurantOpen) ? "\u8425\u4E1A\u4E2D" : "--"}</td><td>${escapeHtml(formatMoney((_b = restaurant.latestRun) == null ? void 0 : _b.profit))}</td></tr>`;
+                })
+                .join("")
+            : `<tr><td colspan="9">\u6CA1\u6709\u9910\u5385\u6570\u636E</td></tr>`
+        }
       </tbody>
     </table>
   `;
   }
   function renderPresetPanel(data) {
     if (!data.targetRestaurant) return "";
-    const options = menuPresets().map((preset) => `<option value="${escapeHtml(preset.id)}">${escapeHtml(preset.name)}</option>`).join("");
+    const options = menuPresets()
+      .map(
+        (preset) =>
+          `<option value="${escapeHtml(preset.id)}">${escapeHtml(preset.name)}</option>`,
+      )
+      .join("");
     return `
     <div class="sc-rt-presets">
       <input class="sc-rt-preset-name" placeholder="\u9884\u8BBE\u540D">
@@ -752,21 +1051,33 @@
       const preset = saveMenuPreset(name.value.trim(), data.targetRestaurant);
       if (!preset) return;
       detail.textContent = `\u5DF2\u4FDD\u5B58: ${preset.name}`;
-      renderPreview(body, body.closest("section").querySelector(".sc-rt-status"), __spreadProps(__spreadValues({}, data), { menuPresets: menuPresets() }));
+      renderPreview(
+        body,
+        body.closest("section").querySelector(".sc-rt-status"),
+        __spreadProps(__spreadValues({}, data), { menuPresets: menuPresets() }),
+      );
     });
-    select.addEventListener("change", () => showPresetDetail(detail, select.value));
+    select.addEventListener("change", () =>
+      showPresetDetail(detail, select.value),
+    );
     body.querySelector(".sc-rt-delete-preset").addEventListener("click", () => {
       if (!select.value) return;
       deleteMenuPreset(select.value);
-      renderPreview(body, body.closest("section").querySelector(".sc-rt-status"), __spreadProps(__spreadValues({}, data), { menuPresets: menuPresets() }));
+      renderPreview(
+        body,
+        body.closest("section").querySelector(".sc-rt-status"),
+        __spreadProps(__spreadValues({}, data), { menuPresets: menuPresets() }),
+      );
     });
   }
   function showPresetDetail(detail, id) {
     const preset = menuPresets().find((item) => item.id === id);
-    detail.innerHTML = preset ? `
+    detail.innerHTML = preset
+      ? `
         <div>\u83DC\u5355\u4EF7 ${escapeHtml(preset.menuPrice)} \xB7 ${escapeHtml(preset.isLuxury ? "\u8C6A\u534E" : "\u7ECF\u6D4E")} \xB7 \u4FDD\u5B58\u81EA ${escapeHtml(preset.sourceBuildingId)}</div>
         ${renderMenu(preset.menu)}
-      ` : "";
+      `
+      : "";
   }
   function renderCurrentMenu(restaurant) {
     if (!restaurant) return "";
@@ -781,7 +1092,8 @@
   `;
   }
   function renderMenu(menu) {
-    if (!menu) return `<div class="sc-rt-empty">\u6CA1\u6709\u83DC\u5355\u6570\u636E</div>`;
+    if (!menu)
+      return `<div class="sc-rt-empty">\u6CA1\u6709\u83DC\u5355\u6570\u636E</div>`;
     return `
     <div class="sc-rt-menu-grid">
       ${renderMenuGroup("\u6C99\u62C9\u5427", menu.saladBar)}
@@ -805,7 +1117,12 @@
     const code = `#${kind}`;
     const tier = item.serving || "--";
     const quality = item.quality;
-    const qLabel = quality == null ? "--" : typeof quality === "number" ? `Q${quality}` : String(quality);
+    const qLabel =
+      quality == null
+        ? "--"
+        : typeof quality === "number"
+          ? `Q${quality}`
+          : String(quality);
     return `
     <div>
       <span class="sc-rt-name">${escapeHtml(name)}</span>
@@ -873,7 +1190,8 @@
     const finish = (event, cancelled = false) => {
       if (!active) return;
       active = false;
-      if (toggle.hasPointerCapture(event.pointerId)) toggle.releasePointerCapture(event.pointerId);
+      if (toggle.hasPointerCapture(event.pointerId))
+        toggle.releasePointerCapture(event.pointerId);
       if (moved) saveFloatingPosition(toggle);
       else if (!cancelled) onClick();
     };
@@ -889,19 +1207,26 @@
   }
   function restoreFloatingPosition(toggle) {
     try {
-      const position = JSON.parse(localStorage.getItem(floatingPositionKey) || "null");
-      if (position && Number.isFinite(position.x) && Number.isFinite(position.y)) {
+      const position = JSON.parse(
+        localStorage.getItem(floatingPositionKey) || "null",
+      );
+      if (
+        position &&
+        Number.isFinite(position.x) &&
+        Number.isFinite(position.y)
+      ) {
         setTogglePosition(toggle, position.x, position.y);
       }
-    } catch (_) {
-    }
+    } catch (_) {}
   }
   function saveFloatingPosition(toggle) {
     const rect = toggle.getBoundingClientRect();
     try {
-      localStorage.setItem(floatingPositionKey, JSON.stringify({ x: Math.round(rect.left), y: Math.round(rect.top) }));
-    } catch (_) {
-    }
+      localStorage.setItem(
+        floatingPositionKey,
+        JSON.stringify({ x: Math.round(rect.left), y: Math.round(rect.top) }),
+      );
+    } catch (_) {}
   }
   function clampTogglePosition(toggle) {
     const rect = toggle.getBoundingClientRect();
@@ -917,12 +1242,18 @@
   }
   function positionPanelNearToggle(toggle, panel) {
     const toggleRect = toggle.getBoundingClientRect();
-    const panelWidth = panel.offsetWidth || Math.min(520, window.innerWidth - 36);
-    const panelHeight = panel.offsetHeight || Math.min(620, window.innerHeight - 154);
+    const panelWidth =
+      panel.offsetWidth || Math.min(520, window.innerWidth - 36);
+    const panelHeight =
+      panel.offsetHeight || Math.min(620, window.innerHeight - 154);
     const opensLeft = toggleRect.left > window.innerWidth / 2;
     const opensUp = toggleRect.top > window.innerHeight / 2;
-    const left = opensLeft ? toggleRect.left - panelWidth - panelGap : toggleRect.right + panelGap;
-    const top = opensUp ? toggleRect.top - panelHeight - panelGap : toggleRect.bottom + panelGap;
+    const left = opensLeft
+      ? toggleRect.left - panelWidth - panelGap
+      : toggleRect.right + panelGap;
+    const top = opensUp
+      ? toggleRect.top - panelHeight - panelGap
+      : toggleRect.bottom + panelGap;
     panel.style.left = `${clamp(left, floatingMargin, window.innerWidth - panelWidth - floatingMargin)}px`;
     panel.style.top = `${clamp(top, floatingMargin, window.innerHeight - panelHeight - floatingMargin)}px`;
     panel.style.right = "auto";
@@ -932,7 +1263,17 @@
     return Math.min(Math.max(value, min), Math.max(min, max));
   }
   function escapeHtml(value) {
-    return String(value).replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
+    return String(value).replace(
+      /[&<>"']/g,
+      (char) =>
+        ({
+          "&": "&amp;",
+          "<": "&lt;",
+          ">": "&gt;",
+          '"': "&quot;",
+          "'": "&#39;",
+        })[char],
+    );
   }
   function addStyles() {
     if (document.getElementById("sc-rt-style")) return;
@@ -1003,14 +1344,17 @@
     window.__scRestaurantToolWatching = true;
     for (const name of ["pushState", "replaceState"]) {
       const original = history[name];
-      history[name] = function(...args) {
+      history[name] = function (...args) {
         const result = original.apply(this, args);
         scheduleMount();
         return result;
       };
     }
     window.addEventListener("popstate", scheduleMount);
-    new MutationObserver(scheduleMount).observe(document.body, { childList: true, subtree: true });
+    new MutationObserver(scheduleMount).observe(document.body, {
+      childList: true,
+      subtree: true,
+    });
   }
   startCapture();
   init();

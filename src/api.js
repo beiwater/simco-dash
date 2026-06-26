@@ -46,6 +46,7 @@ export async function collectRestaurantData(options = {}) {
     ? capturedSnapshot(buildingId)
     : await waitForCapture(buildingId);
   const finalBuildings = buildings || after.buildings;
+  const resources = before.resources || after.resources;
   const allRestaurantRuns = buildingId || !finalBuildings
     ? {}
     : await fetchAllRestaurantRuns(finalBuildings, before.allRestaurantRuns, errors);
@@ -56,6 +57,7 @@ export async function collectRestaurantData(options = {}) {
     pageUrl: location.href,
     buildingId,
     buildings: finalBuildings,
+    resources,
     restaurantRuns: finalRestaurantRuns,
     allRestaurantRuns,
     menuPresets: menuPresets(),

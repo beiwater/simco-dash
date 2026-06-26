@@ -1,6 +1,8 @@
 const captured = {
   buildings: null,
   restaurantRuns: new Map(),
+  authData: null,
+  resources: null,
 };
 
 const listeners = [];
@@ -15,6 +17,8 @@ export function capturedSnapshot(buildingId) {
     buildings: captured.buildings,
     restaurantRuns: buildingId ? captured.restaurantRuns.get(String(buildingId)) || null : null,
     allRestaurantRuns: Object.fromEntries(captured.restaurantRuns),
+    authData: captured.authData,
+    resources: captured.resources,
   };
 }
 
@@ -40,6 +44,8 @@ export function waitForCapture(buildingId, timeout = 1500) {
 
 function remember(url, data) {
   const path = String(url);
+  if (path.includes("/api/v3/companies/auth-data/")) captured.authData = data;
+  if (path.match(/\/api\/v3\/resources\/\d+\//)) captured.resources = data;
   if (path.includes("/api/v2/companies/me/buildings/")) captured.buildings = data;
 
   const match = path.match(/\/api\/v2\/companies\/buildings\/(\d+)\/restaurant-runs\//);
