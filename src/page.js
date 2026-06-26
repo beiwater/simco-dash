@@ -5,6 +5,10 @@ const SELECTORS = {
     "#page > div > div > div > div.col-md-9.col-sm-8 > div > div > div > div:nth-child(2) > div.row > div:nth-child(1)",
   chart:
     "#page > div > div > div > div.col-md-9.col-sm-8 > div > div > div > div:nth-child(2) > div.row > div:nth-child(2) > div > div > div:nth-child(1) > canvas",
+  historyA:
+    "#page > div > div > div > div.col-md-9.col-sm-8 > div > div > div > div:nth-child(4)",
+  historyB:
+    "#page > div > div > div > div.col-md-9.col-sm-8 > div > div > div > div:nth-child(5)",
 };
 
 export function findInlineMount(doc) {
@@ -25,6 +29,21 @@ export function currentBuildingId(pathname) {
   return pathname.match(/\/b\/(\d+)\//)?.[1] ?? null;
 }
 
+export function scrollToHistoricalRun(run, doc = document) {
+  const sections = [SELECTORS.historyA, SELECTORS.historyB]
+    .map((selector) => doc.querySelector(selector))
+    .filter(Boolean);
+  const terms = [run.review, run.menuPrice, run.revenue, run.newRating, run.rating]
+    .filter((value) => value !== null && value !== undefined && value !== "")
+    .map(String);
+  const target = sections.find((section) => terms.some((term) => section.textContent.includes(term))) || sections[0];
+  if (!target) return false;
+  target.scrollIntoView({ behavior: "smooth", block: "center" });
+  target.classList.add("sc-rt-highlight");
+  setTimeout(() => target.classList.remove("sc-rt-highlight"), 1800);
+  return true;
+}
+
 export function readPageSnapshot(doc) {
   const read = (selector) => {
     const el = doc.querySelector(selector);
@@ -41,5 +60,7 @@ export function readPageSnapshot(doc) {
     panel: read(SELECTORS.panel),
     summary: read(SELECTORS.summary),
     chart: read(SELECTORS.chart),
+    historyA: read(SELECTORS.historyA),
+    historyB: read(SELECTORS.historyB),
   };
 }

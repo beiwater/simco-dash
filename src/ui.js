@@ -1,13 +1,18 @@
 import { collectRestaurantData } from "./api.js";
 import { downloadJson } from "./download.js";
+import { currentBuildingId, findInlineMount, scrollToHistoricalRun } from "./page.js";
 import { previewRuns } from "./runs.js";
 
 const rootId = "sc-restaurant-tool";
+const inlineId = "sc-restaurant-tool-inline";
 
 export function mountRestaurantTool() {
   addStyles();
 
-  if (document.getElementById(rootId)) return;
+  if (document.getElementById(rootId)) {
+    mountInlinePanel();
+    return;
+  }
 
   const root = document.createElement("div");
   root.id = rootId;
@@ -27,6 +32,7 @@ export function mountRestaurantTool() {
     </section>
   `;
   document.body.appendChild(root);
+  mountInlinePanel();
 
   const toggle = root.querySelector(".sc-rt-toggle");
   const panel = root.querySelector(".sc-rt-panel");
@@ -36,13 +42,68 @@ export function mountRestaurantTool() {
   const status = root.querySelector(".sc-rt-status");
   const body = root.querySelector(".sc-rt-body");
   let latest = null;
+  let dragged = false;
 
   toggle.addEventListener("click", () => {
+    if (dragged) {
+      dragged = false;
+      return;
+    }
     panel.hidden = !panel.hidden;
   });
   close.addEventListener("click", () => {
     panel.hidden = true;
   });
+  refresh.addEventListener("click", async () => {
+    latest = await withBusy(refresh, status, "刷新中...", collectRestaurantData);
+    renderPreview(body, status, latest);
+  });
+  download.addEventListener("click", async () => {
+    latest ||= await withBusy(download, status, "下载前刷新中...", collectRestaurantData);
+    downloadJson(latest);
+    status.textContent = "已下载 JSON";
+  });
+  makeDraggable(toggle, panel, () => {
+    dragged = true;
+  });
+}
+
+function mountInlinePanel() {
+  const existing = document.getElementById(inlineId);
+  if (!currentBuildingId(location.pathname)) {
+    existing?.remove();
+    return;
+  }
+  if (existing?.dataset.path === location.pathname && existing.isConnected) return;
+  existing?.remove();
+
+  const card = document.createElement("section");
+  card.id = inlineId;
+  card.className = "sc-rt-inline";
+  card.dataset.path = location.pathname;
+  card.innerHTML = `
+    <header><strong>餐馆数据</strong></header>
+    <div class="sc-rt-actions">
+      <button class="sc-rt-refresh" type="button">刷新预览</button>
+      <button class="sc-rt-download" type="button">下载 JSON</button>
+    </div>
+    <div class="sc-rt-status">建筑 ${currentBuildingId(location.pathname)} · 等待刷新</div>
+    <div class="sc-rt-body"></div>
+  `;
+
+  const mount = findInlineMount(document);
+  if (mount.method === "before") mount.target.before(card);
+  else mount.target.prepend(card);
+  bindTool(card);
+}
+
+function bindTool(root) {
+  const refresh = root.querySelector(".sc-rt-refresh");
+  const download = root.querySelector(".sc-rt-download");
+  const status = root.querySelector(".sc-rt-status");
+  const body = root.querySelector(".sc-rt-body");
+  let latest = null;
+
   refresh.addEventListener("click", async () => {
     latest = await withBusy(refresh, status, "刷新中...", collectRestaurantData);
     renderPreview(body, status, latest);
@@ -80,21 +141,69 @@ function renderPreview(body, status, data) {
       ${data.pageSnapshot?.summary?.text ? `<p>${escapeHtml(data.pageSnapshot.summary.text.slice(0, 220))}</p>` : ""}
     </div>
     <table>
-      <thead><tr><th>时间</th><th>评分</th><th>上座</th><th>收入</th><th>利润</th></tr></thead>
+      <thead><tr><th>时间</th><th>评分</th><th>上座</th><th>菜单</th><th>成本</th><th>收入</th><th>利润</th></tr></thead>
       <tbody>
         ${
           rows.length
             ? rows
                 .map(
                   (row) =>
-                    `<tr><td>${escapeHtml(row.datetime)}</td><td>${escapeHtml(row.rating)}</td><td>${escapeHtml(row.occupancy)}</td><td>${escapeHtml(row.revenue)}</td><td>${escapeHtml(row.profit)}</td></tr>`,
+                    `<tr class="sc-rt-run" data-run="${row.index}"><td>${escapeHtml(row.datetime)}</td><td>${escapeHtml(row.rating)}</td><td>${escapeHtml(row.occupancy)}</td><td>${escapeHtml(row.menuPrice)}</td><td>${escapeHtml(row.cogs || row.wages)}</td><td>${escapeHtml(row.revenue)}</td><td>${escapeHtml(row.profit)}</td></tr>`,
                 )
                 .join("")
-            : `<tr><td colspan="5">没有 restaurant runs 数据</td></tr>`
+            : `<tr><td colspan="7">没有 restaurant runs 数据</td></tr>`
         }
       </tbody>
     </table>
+    <div class="sc-rt-detail"></div>
   `;
+  body.querySelectorAll(".sc-rt-run").forEach((row) => {
+    row.addEventListener("click", () => showRunDetail(body, rows[Number(row.dataset.run)]));
+  });
+}
+
+function showRunDetail(body, row) {
+  const detail = body.querySelector(".sc-rt-detail");
+  const moved = scrollToHistoricalRun(row.raw);
+  detail.innerHTML = `
+    <div><strong>${escapeHtml(row.datetime || "已选择")}</strong>${moved ? " · 已定位历史区域" : ""}</div>
+    <div>菜单价: ${escapeHtml(row.menuPrice)} · 收入: ${escapeHtml(row.revenue)} · 利润: ${escapeHtml(row.profit)}</div>
+    <div>COGS: ${escapeHtml(row.cogs)} · 工资: ${escapeHtml(row.wages)}</div>
+    ${row.review ? `<p>${escapeHtml(row.review)}</p>` : ""}
+  `;
+}
+
+function makeDraggable(toggle, panel, onDrag) {
+  let moved = false;
+  let startX = 0;
+  let startY = 0;
+  let originX = 0;
+  let originY = 0;
+
+  toggle.addEventListener("pointerdown", (event) => {
+    moved = false;
+    startX = event.clientX;
+    startY = event.clientY;
+    const rect = toggle.getBoundingClientRect();
+    originX = rect.left;
+    originY = rect.top;
+    toggle.setPointerCapture(event.pointerId);
+  });
+  toggle.addEventListener("pointermove", (event) => {
+    if (!toggle.hasPointerCapture(event.pointerId)) return;
+    const dx = event.clientX - startX;
+    const dy = event.clientY - startY;
+    if (Math.abs(dx) + Math.abs(dy) > 4) moved = true;
+    if (!moved) return;
+    onDrag();
+    toggle.style.left = `${originX + dx}px`;
+    toggle.style.top = `${originY + dy}px`;
+    toggle.style.right = "auto";
+    toggle.style.bottom = "auto";
+    panel.style.right = "auto";
+    panel.style.left = `${originX + dx}px`;
+    panel.style.bottom = `${window.innerHeight - originY + 10}px`;
+  });
 }
 
 function escapeHtml(value) {
@@ -112,7 +221,8 @@ function addStyles() {
     .sc-rt-toggle{position:fixed;right:18px;bottom:76px;z-index:2147483647;width:44px;height:44px;border:0;border-radius:50%;background:#1f2937;color:#fff;font-weight:700;box-shadow:0 4px 14px rgba(0,0,0,.22);cursor:pointer;opacity:.78}
     .sc-rt-toggle:hover{opacity:1}
     .sc-rt-panel{position:fixed;right:18px;bottom:130px;z-index:2147483647;width:min(520px,calc(100vw - 36px));max-height:min(620px,calc(100vh - 154px));overflow:auto;background:#fff;color:#1f2937;border:1px solid #d1d5db;border-radius:8px;box-shadow:0 12px 32px rgba(0,0,0,.24)}
-    .sc-rt-panel header{display:flex;align-items:center;justify-content:space-between;padding:10px 12px;border-bottom:1px solid #e5e7eb}
+    .sc-rt-inline{margin:0 0 12px;background:#fff;color:#1f2937;border:1px solid #d1d5db;border-radius:8px;box-shadow:0 2px 10px rgba(0,0,0,.12);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-size:13px}
+    .sc-rt-panel header,.sc-rt-inline header{display:flex;align-items:center;justify-content:space-between;padding:10px 12px;border-bottom:1px solid #e5e7eb}
     .sc-rt-close{border:0;background:transparent;font-size:16px;cursor:pointer;color:#6b7280}
     .sc-rt-actions{display:flex;gap:8px;padding:10px 12px}
     .sc-rt-actions button{padding:7px 10px;border:1px solid #cbd5e1;border-radius:6px;background:#f8fafc;cursor:pointer}
@@ -123,6 +233,11 @@ function addStyles() {
     .sc-rt-body table{width:100%;border-collapse:collapse}
     .sc-rt-body th,.sc-rt-body td{padding:7px 8px;border-top:1px solid #e5e7eb;text-align:left;vertical-align:top}
     .sc-rt-body th{font-weight:700;background:#f9fafb}
+    .sc-rt-run{cursor:pointer}
+    .sc-rt-run:hover{background:#f3f4f6}
+    .sc-rt-detail{padding:10px 12px;border-top:1px solid #e5e7eb;color:#374151}
+    .sc-rt-detail p{margin:6px 0 0}
+    .sc-rt-highlight{outline:3px solid #f59e0b;outline-offset:3px;transition:outline-color .2s}
   `;
   document.head.appendChild(style);
 }

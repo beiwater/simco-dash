@@ -13,9 +13,14 @@ test("previews restaurant runs with computed profit", () => {
   assert.equal(runProfit({ revenue: 390000, cogs: 300000, wages: 31774 }), 58226);
   assert.deepEqual(previewRuns([{ datetime: "now", newRating: 5.87, occupancy: 100, revenue: 390000, cogs: 300000, wages: 31774 }], 1), [
     {
+      index: 0,
+      raw: { datetime: "now", newRating: 5.87, occupancy: 100, revenue: 390000, cogs: 300000, wages: 31774 },
       datetime: "now",
       rating: 5.87,
       occupancy: 100,
+      menuPrice: "",
+      cogs: "$300,000",
+      wages: "$31,774",
       revenue: "$390,000",
       profit: "$58,226",
       review: "",
