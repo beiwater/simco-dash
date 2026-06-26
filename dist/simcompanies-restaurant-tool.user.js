@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SimCompanies Restaurant Tool
 // @namespace    https://www.simcompanies.com/
-// @version      2.0.0-alpha
+// @version      2.1.0
 // @description  Preview and download current SimCompanies restaurant API data.
 // @match        https://www.simcompanies.com/*
 // @run-at       document-start
