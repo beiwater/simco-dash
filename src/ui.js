@@ -290,7 +290,7 @@ function renderMenuItem(item) {
   const code = `#${kind}`;
   const tier = item.serving || "--";
   const quality = item.quality;
-  const qLabel = quality == null ? ""
+  const qLabel = quality == null ? "--"
     : typeof quality === "number" ? `Q${quality}`
     : String(quality);
   return `
@@ -298,11 +298,10 @@ function renderMenuItem(item) {
       <span class="sc-rt-name">${escapeHtml(name)}</span>
       <span class="sc-rt-code">${escapeHtml(code)}</span>
       <span class="sc-rt-tier">${escapeHtml(tier)}</span>
-      ${qLabel ? `<span class="sc-rt-q">${escapeHtml(qLabel)}</span>` : ""}
+      <span class="sc-rt-q">${escapeHtml(qLabel)}</span>
     </div>
   `;
 }
-
 function renderRunSummary(runs) {
   const summary = runSummary(runs);
   return `
