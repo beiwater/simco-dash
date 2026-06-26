@@ -1,5 +1,5 @@
 import { capturedSnapshot, waitForCapture } from "./capture.js";
-import { cleanRestaurantExport } from "./clean.js";
+import { cleanRestaurantExport, restaurantBuildings } from "./clean.js";
 import { currentBuildingId, readPageSnapshot } from "./page.js";
 
 export async function getJson(path, errors) {
@@ -45,6 +45,9 @@ export async function collectRestaurantData(options = {}) {
     ? capturedSnapshot(buildingId)
     : await waitForCapture(buildingId);
   const finalBuildings = buildings || after.buildings;
+  const allRestaurantRuns = buildingId || !finalBuildings
+    ? {}
+    : await fetchAllRestaurantRuns(finalBuildings, before.allRestaurantRuns, errors);
   const finalRestaurantRuns = restaurantRuns || after.restaurantRuns || [];
 
   const raw = {
@@ -53,12 +56,23 @@ export async function collectRestaurantData(options = {}) {
     buildingId,
     buildings: finalBuildings,
     restaurantRuns: finalRestaurantRuns,
+    allRestaurantRuns,
     pageSnapshot,
     errors: errors.filter((error) => !isRecoveredError(error, finalBuildings, finalRestaurantRuns)),
     skipped,
   };
 
   return cleanRestaurantExport(raw, options.debug);
+}
+
+async function fetchAllRestaurantRuns(buildings, capturedRuns = {}, errors) {
+  const result = { ...capturedRuns };
+  for (const restaurant of restaurantBuildings(buildings)) {
+    const id = String(restaurant.buildingId);
+    if (result[id]) continue;
+    result[id] = await getJson(`/api/v2/companies/buildings/${id}/restaurant-runs/`, errors) || [];
+  }
+  return result;
 }
 
 function isRecoveredError(error, buildings, restaurantRuns) {

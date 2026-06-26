@@ -12,18 +12,22 @@ test("reads building id from SimCompanies building paths", () => {
 
 test("previews restaurant runs with computed profit", () => {
   assert.equal(runProfit({ revenue: 390000, cogs: 300000, wages: 31774 }), 58226);
-  assert.deepEqual(previewRuns([{ datetime: "now", newRating: 5.87, occupancy: 100, revenue: 390000, cogs: 300000, wages: 31774 }], 1), [
+  assert.deepEqual(previewRuns([{ datetime: "now", newRating: 5.87, occupancy: 1, revenue: 390000, cogs: 300000, wages: 31774 }], 1), [
     {
       index: 0,
-      raw: { datetime: "now", newRating: 5.87, occupancy: 100, revenue: 390000, cogs: 300000, wages: 31774 },
+      raw: { datetime: "now", newRating: 5.87, occupancy: 1, revenue: 390000, cogs: 300000, wages: 31774 },
       datetime: "now",
-      rating: 5.87,
-      occupancy: 100,
+      fullDatetime: "now",
+      status: "盈利",
+      rating: "5.87",
+      occupancy: "100%",
       menuPrice: "",
       cogs: "$300,000",
       wages: "$31,774",
+      totalCost: "$331,774",
       revenue: "$390,000",
       profit: "$58,226",
+      profitMargin: "14.9%",
       review: "",
     },
   ]);
@@ -41,8 +45,18 @@ test("clean export omits auth data and keeps only restaurants on home pages", ()
     buildingId: null,
     buildings: [
       { id: 1, kind: "p", name: "Park", size: 1 },
-      { id: 2, kind: "r", name: "Restaurant", size: 6, restaurantProperties: { menuPrice: 65, rating: 5 } },
+      {
+        id: 2,
+        kind: "r",
+        name: "Restaurant",
+        size: 6,
+        busy: { started: "2026-06-26T17:00:05.000000+00:00", duration: 43200, restaurant_open: true },
+        restaurantProperties: { menuPrice: 65, rating: 5 },
+      },
     ],
+    allRestaurantRuns: {
+      2: [{ revenue: 390000, cogs: 300000, wages: 31774, profit: 58226, resolved: true }],
+    },
     restaurantRuns: [],
     pageSnapshot: {},
     errors: [],
@@ -50,6 +64,8 @@ test("clean export omits auth data and keeps only restaurants on home pages", ()
   });
   assert.equal(clean.meta.mode, "all-restaurants");
   assert.equal(clean.restaurants.length, 1);
+  assert.equal(clean.restaurants[0].openState.endsAtUtc, "2026-06-27T05:00:05.000Z");
+  assert.equal(clean.restaurants[0].latestRun.profit, 58226);
   assert.equal("authData" in clean, false);
   assert.equal("debugRaw" in clean, false);
 });

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SimCompanies Restaurant Tool
 // @namespace    https://www.simcompanies.com/
-// @version      0.1.4
+// @version      0.1.5
 // @description  Preview and download current SimCompanies restaurant API data.
 // @match        https://www.simcompanies.com/*
 // @run-at       document-start
@@ -127,27 +127,100 @@
     return Number(run.revenue || 0) - Number(run.cogs || 0) - Number(run.wages || 0);
   }
   function previewRuns(runs, limit = 8) {
-    return (Array.isArray(runs) ? runs : []).slice(0, limit).map((run, index) => {
-      var _a, _b, _c, _d;
-      return {
-        index,
-        raw: run,
-        datetime: run.datetime || "",
-        rating: (_b = (_a = run.newRating) != null ? _a : run.rating) != null ? _b : "",
-        occupancy: (_c = run.occupancy) != null ? _c : "",
-        menuPrice: (_d = run.menuPrice) != null ? _d : "",
-        cogs: run.cogs == null ? "" : `$${money.format(run.cogs)}`,
-        wages: run.wages == null ? "" : `$${money.format(run.wages)}`,
-        revenue: run.revenue == null ? "" : `$${money.format(run.revenue)}`,
-        profit: runProfit(run) === "" ? "" : `$${money.format(runProfit(run))}`,
-        review: run.review || ""
-      };
-    });
+    return (Array.isArray(runs) ? runs : []).slice(0, limit).map(formatRun);
+  }
+  function runTotalCost(run) {
+    if (run.totalCost != null) return run.totalCost;
+    if (run.cogs == null && run.wages == null) return "";
+    return Number(run.cogs || 0) + Number(run.wages || 0);
+  }
+  function runProfitMargin(run) {
+    var _a;
+    if (run.profitMargin != null) return run.profitMargin;
+    const profit = (_a = run.profit) != null ? _a : runProfit(run);
+    if (profit === "" || !run.revenue) return "";
+    return profit / run.revenue;
+  }
+  function runStatus(run) {
+    var _a;
+    if (run.resolved === false) return "\u672A\u7ED3\u7B97";
+    const profit = (_a = run.profit) != null ? _a : runProfit(run);
+    if (profit === "") return "\u672A\u7ED3\u7B97";
+    if (profit < 0) return "\u4E8F\u635F";
+    return "\u76C8\u5229";
+  }
+  function runSummary(runs) {
+    var _a;
+    const rows = (Array.isArray(runs) ? runs : []).filter((run) => run.resolved !== false);
+    const occupancies = rows.map((run) => run.occupancy).filter((value) => typeof value === "number");
+    const profits = rows.map((run) => {
+      var _a2;
+      return (_a2 = run.profit) != null ? _a2 : runProfit(run);
+    }).filter((value) => typeof value === "number");
+    return {
+      count: Array.isArray(runs) ? runs.length : 0,
+      averageOccupancy: average(occupancies),
+      averageProfit: average(profits),
+      bestProfit: profits.length ? Math.max(...profits) : null,
+      worstProfit: profits.length ? Math.min(...profits) : null,
+      currentStatus: ((_a = runs == null ? void 0 : runs[0]) == null ? void 0 : _a.resolved) === false ? "\u8425\u4E1A\u4E2D / \u672A\u7ED3\u7B97" : "\u5DF2\u7ED3\u7B97"
+    };
+  }
+  function formatRun(run, index) {
+    var _a;
+    const profit = (_a = run.profit) != null ? _a : runProfit(run);
+    const margin = runProfitMargin(run);
+    return {
+      index,
+      raw: run,
+      datetime: formatDate(run.datetime),
+      fullDatetime: run.datetime || "",
+      status: runStatus(run),
+      rating: ratingChange(run),
+      occupancy: formatPercent(run.occupancy),
+      menuPrice: run.menuPrice == null ? "" : `$${money.format(run.menuPrice)}`,
+      cogs: run.cogs == null ? "" : `$${money.format(run.cogs)}`,
+      wages: run.wages == null ? "" : `$${money.format(run.wages)}`,
+      totalCost: runTotalCost(run) === "" ? "" : `$${money.format(runTotalCost(run))}`,
+      revenue: run.revenue == null ? "" : `$${money.format(run.revenue)}`,
+      profit: profit === "" ? "" : `$${money.format(profit)}`,
+      profitMargin: margin === "" ? "" : formatPercent(margin),
+      review: run.review || ""
+    };
+  }
+  function formatMoney(value) {
+    return value == null ? "--" : `$${money.format(value)}`;
+  }
+  function formatPercent(value) {
+    if (value == null || value === "") return "--";
+    return `${(Number(value) * 100).toFixed(1).replace(/\.0$/, "")}%`;
+  }
+  function formatDate(value) {
+    if (!value) return "";
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return value;
+    const month = String(date.getMonth() + 1).padStart(2, "0");
+    const day = String(date.getDate()).padStart(2, "0");
+    const hour = String(date.getHours()).padStart(2, "0");
+    const minute = String(date.getMinutes()).padStart(2, "0");
+    return `${month}-${day} ${hour}:${minute}`;
+  }
+  function ratingChange(run) {
+    var _a;
+    if (run.rating != null && run.newRating != null && run.rating !== run.newRating) {
+      return `${Number(run.rating).toFixed(2)} -> ${Number(run.newRating).toFixed(2)}`;
+    }
+    const rating = (_a = run.newRating) != null ? _a : run.rating;
+    return rating == null ? "" : Number(rating).toFixed(2);
+  }
+  function average(values) {
+    if (!values.length) return null;
+    return values.reduce((sum, value) => sum + value, 0) / values.length;
   }
 
   // src/clean.js
   function cleanRestaurantExport(raw, debug = false) {
-    const restaurants = restaurantBuildings(raw.buildings);
+    const restaurants = restaurantBuildings(raw.buildings, raw.allRestaurantRuns);
     const target = raw.buildingId ? restaurants.find((restaurant) => String(restaurant.buildingId) === String(raw.buildingId)) : null;
     const previousRuns = cleanRuns(raw.restaurantRuns);
     const latestRun = previousRuns[0] || null;
@@ -168,18 +241,23 @@
       clean.debugRaw = {
         buildings: raw.buildings,
         restaurantRuns: raw.restaurantRuns,
+        allRestaurantRuns: raw.allRestaurantRuns,
         pageSnapshot: raw.pageSnapshot
       };
     }
     return clean;
   }
-  function restaurantBuildings(buildings) {
-    return (Array.isArray(buildings) ? buildings : []).filter((building) => (building == null ? void 0 : building.restaurantProperties) || (building == null ? void 0 : building.kind) === "r").map(cleanRestaurant).filter(Boolean);
+  function restaurantBuildings(buildings, allRestaurantRuns = {}) {
+    return cleanRestaurantBuildings(buildings, allRestaurantRuns);
   }
-  function cleanRestaurant(building) {
+  function cleanRestaurantBuildings(buildings, allRestaurantRuns = {}) {
+    return (Array.isArray(buildings) ? buildings : []).filter((building) => (building == null ? void 0 : building.restaurantProperties) || (building == null ? void 0 : building.kind) === "r").map((building) => cleanRestaurant(building, allRestaurantRuns[String(building.id)])).filter(Boolean);
+  }
+  function cleanRestaurant(building, runs = []) {
     var _a, _b, _c, _d, _e, _f, _g, _h, _i;
     const props = building.restaurantProperties || {};
     const menuPrice = (_b = (_a = props.menuPrice) != null ? _a : building.menuPrice) != null ? _b : null;
+    const previousRuns = cleanRuns(runs);
     return {
       buildingId: (_c = building.id) != null ? _c : null,
       name: building.name || building.kind || "\u9910\u9986",
@@ -190,7 +268,27 @@
       menuPrice,
       goodService: (_h = props.goodService) != null ? _h : null,
       keepOpen: (_i = props.keepOpen) != null ? _i : null,
-      menu: cleanMenu(props)
+      openState: cleanBusy(building.busy),
+      menu: cleanMenu(props),
+      latestRun: previousRuns[0] || null,
+      previousRuns
+    };
+  }
+  function cleanBusy(busy) {
+    var _a, _b, _c, _d, _e, _f;
+    if (!busy) return null;
+    const started = busy.started || null;
+    const duration = (_a = busy.duration) != null ? _a : null;
+    const endsAtUtc = started && duration != null ? new Date(new Date(started).getTime() + duration * 1e3).toISOString() : null;
+    return {
+      id: (_b = busy.id) != null ? _b : null,
+      started,
+      duration,
+      endsAtUtc,
+      restaurantOpen: (_c = busy.restaurant_open) != null ? _c : null,
+      category: (_d = busy.category) != null ? _d : null,
+      accelerationFactor: (_e = busy.accelerationFactor) != null ? _e : null,
+      manualResolve: (_f = busy.manualResolve) != null ? _f : null
     };
   }
   function cleanMenu(props) {
@@ -225,10 +323,22 @@
         occupancy: (_h = run.occupancy) != null ? _h : null,
         revenue: (_i = run.revenue) != null ? _i : null,
         profit: (_j = run.profit) != null ? _j : runProfit(run),
+        totalCost: totalCost(run),
+        profitMargin: profitMargin(run),
         newRating: (_k = run.newRating) != null ? _k : null,
         review: run.review || null
       };
     });
+  }
+  function totalCost(run) {
+    if (run.cogs == null && run.wages == null) return null;
+    return Number(run.cogs || 0) + Number(run.wages || 0);
+  }
+  function profitMargin(run) {
+    var _a;
+    const profit = (_a = run.profit) != null ? _a : runProfit(run);
+    if (profit === "" || !run.revenue) return null;
+    return profit / run.revenue;
   }
   function summaryFor(targetRestaurant, runs, restaurants) {
     var _a, _b, _c, _d, _e, _f, _g, _h, _i;
@@ -337,6 +447,7 @@
     const restaurantRuns = buildingId ? before.restaurantRuns || await getJson(`/api/v2/companies/buildings/${buildingId}/restaurant-runs/`, errors) : (skipped.push({ name: "restaurantRuns", reason: "missing buildingId" }), []);
     const after = buildings && (restaurantRuns || !buildingId) ? capturedSnapshot(buildingId) : await waitForCapture(buildingId);
     const finalBuildings = buildings || after.buildings;
+    const allRestaurantRuns = buildingId || !finalBuildings ? {} : await fetchAllRestaurantRuns(finalBuildings, before.allRestaurantRuns, errors);
     const finalRestaurantRuns = restaurantRuns || after.restaurantRuns || [];
     const raw = {
       downloadedAtUtc,
@@ -344,11 +455,21 @@
       buildingId,
       buildings: finalBuildings,
       restaurantRuns: finalRestaurantRuns,
+      allRestaurantRuns,
       pageSnapshot,
       errors: errors.filter((error) => !isRecoveredError(error, finalBuildings, finalRestaurantRuns)),
       skipped
     };
     return cleanRestaurantExport(raw, options.debug);
+  }
+  async function fetchAllRestaurantRuns(buildings, capturedRuns = {}, errors) {
+    const result = __spreadValues({}, capturedRuns);
+    for (const restaurant of restaurantBuildings(buildings)) {
+      const id = String(restaurant.buildingId);
+      if (result[id]) continue;
+      result[id] = await getJson(`/api/v2/companies/buildings/${id}/restaurant-runs/`, errors) || [];
+    }
+    return result;
   }
   function isRecoveredError(error, buildings, restaurantRuns) {
     if (buildings && error.url === "/api/v2/companies/me/buildings/") return true;
@@ -503,17 +624,17 @@
     }
     body.innerHTML = `
     <div class="sc-rt-meta">
-      <div>Runs: ${runs.length}</div>
+      ${renderRunSummary(runs)}
       ${skipped ? `<div>\u8DF3\u8FC7: ${escapeHtml(skipped)}</div>` : ""}
       ${errors ? `<div class="sc-rt-error">\u9519\u8BEF: ${escapeHtml(errors)}</div>` : ""}
       ${data.targetRestaurant ? `<p>${escapeHtml(data.targetRestaurant.name)} \xB7 size ${escapeHtml(data.targetRestaurant.size)} \xB7 menu ${escapeHtml(data.targetRestaurant.menuPrice)}</p>` : ""}
     </div>
     <table>
-      <thead><tr><th>\u65F6\u95F4</th><th>\u8BC4\u5206</th><th>\u4E0A\u5EA7</th><th>\u83DC\u5355</th><th>\u6210\u672C</th><th>\u6536\u5165</th><th>\u5229\u6DA6</th></tr></thead>
+      <thead><tr><th>\u65F6\u95F4</th><th>\u72B6\u6001</th><th>\u8BC4\u5206</th><th>\u4E0A\u5EA7</th><th>\u83DC\u5355</th><th>COGS</th><th>\u5DE5\u8D44</th><th>\u603B\u6210\u672C</th><th>\u6536\u5165</th><th>\u5229\u6DA6</th><th>\u5229\u6DA6\u7387</th></tr></thead>
       <tbody>
         ${rows.length ? rows.map(
-      (row) => `<tr class="sc-rt-run" data-run="${row.index}"><td>${escapeHtml(row.datetime)}</td><td>${escapeHtml(row.rating)}</td><td>${escapeHtml(row.occupancy)}</td><td>${escapeHtml(row.menuPrice)}</td><td>${escapeHtml(row.cogs || row.wages)}</td><td>${escapeHtml(row.revenue)}</td><td>${escapeHtml(row.profit)}</td></tr>`
-    ).join("") : `<tr><td colspan="7">\u6CA1\u6709 restaurant runs \u6570\u636E</td></tr>`}
+      (row) => `<tr class="sc-rt-run" data-run="${row.index}"><td title="${escapeHtml(row.fullDatetime)}">${escapeHtml(row.datetime)}</td><td><span class="sc-rt-badge ${badgeClass(row.status)}">${escapeHtml(row.status)}</span></td><td>${escapeHtml(row.rating)}</td><td>${escapeHtml(row.occupancy)}</td><td>${escapeHtml(row.menuPrice)}</td><td>${escapeHtml(row.cogs)}</td><td>${escapeHtml(row.wages)}</td><td>${escapeHtml(row.totalCost)}</td><td>${escapeHtml(row.revenue)}</td><td>${escapeHtml(row.profit)}</td><td>${escapeHtml(row.profitMargin)}</td></tr>`
+    ).join("") : `<tr><td colspan="11">\u6CA1\u6709 restaurant runs \u6570\u636E</td></tr>`}
       </tbody>
     </table>
     <div class="sc-rt-detail"></div>
@@ -530,11 +651,27 @@
       ${errors ? `<div class="sc-rt-error">\u9519\u8BEF: ${escapeHtml(errors)}</div>` : ""}
     </div>
     <table>
-      <thead><tr><th>ID</th><th>\u540D\u79F0</th><th>\u89C4\u6A21</th><th>\u7C7B\u578B</th><th>\u8BC4\u5206</th><th>\u83DC\u5355</th><th>\u4E0A\u5EA7</th></tr></thead>
+      <thead><tr><th>ID</th><th>\u540D\u79F0</th><th>\u89C4\u6A21</th><th>\u7C7B\u578B</th><th>\u8BC4\u5206</th><th>\u83DC\u5355</th><th>\u4E0A\u5EA7</th><th>\u5F00\u95E8</th><th>\u4E0A\u4E00\u8F6E\u5229\u6DA6</th></tr></thead>
       <tbody>
-        ${data.restaurants.length ? data.restaurants.map((restaurant) => `<tr><td>${escapeHtml(restaurant.buildingId)}</td><td>${escapeHtml(restaurant.name)}</td><td>${escapeHtml(restaurant.size)}</td><td>${restaurant.isLuxury ? "\u8C6A\u534E" : "\u7ECF\u6D4E"}</td><td>${escapeHtml(restaurant.rating)}</td><td>${escapeHtml(restaurant.menuPrice)}</td><td>${escapeHtml(restaurant.occupancy)}</td></tr>`).join("") : `<tr><td colspan="7">\u6CA1\u6709\u9910\u5385\u6570\u636E</td></tr>`}
+        ${data.restaurants.length ? data.restaurants.map((restaurant) => {
+      var _a, _b;
+      return `<tr><td>${escapeHtml(restaurant.buildingId)}</td><td>${escapeHtml(restaurant.name)}</td><td>${escapeHtml(restaurant.size)}</td><td>${restaurant.isLuxury ? "\u8C6A\u534E" : "\u7ECF\u6D4E"}</td><td>${escapeHtml(restaurant.rating)}</td><td>${escapeHtml(restaurant.menuPrice)}</td><td>${escapeHtml(formatPercent(restaurant.occupancy))}</td><td>${((_a = restaurant.openState) == null ? void 0 : _a.restaurantOpen) ? "\u8425\u4E1A\u4E2D" : "--"}</td><td>${escapeHtml(formatMoney((_b = restaurant.latestRun) == null ? void 0 : _b.profit))}</td></tr>`;
+    }).join("") : `<tr><td colspan="9">\u6CA1\u6709\u9910\u5385\u6570\u636E</td></tr>`}
       </tbody>
     </table>
+  `;
+  }
+  function renderRunSummary(runs) {
+    const summary = runSummary(runs);
+    return `
+    <div class="sc-rt-summary">
+      <span>\u6700\u8FD1 ${summary.count} \u6B21</span>
+      <span>\u5E73\u5747\u4E0A\u5EA7 ${formatPercent(summary.averageOccupancy)}</span>
+      <span>\u5E73\u5747\u5229\u6DA6 ${formatMoney(summary.averageProfit)}</span>
+      <span>\u6700\u597D ${formatMoney(summary.bestProfit)}</span>
+      <span>\u6700\u5DEE ${formatMoney(summary.worstProfit)}</span>
+      <span>${summary.currentStatus}</span>
+    </div>
   `;
   }
   function showRunDetail(body, row) {
@@ -542,10 +679,16 @@
     const moved = scrollToHistoricalRun(row.raw);
     detail.innerHTML = `
     <div><strong>${escapeHtml(row.datetime || "\u5DF2\u9009\u62E9")}</strong>${moved ? " \xB7 \u5DF2\u5B9A\u4F4D\u5386\u53F2\u533A\u57DF" : ""}</div>
-    <div>\u83DC\u5355\u4EF7: ${escapeHtml(row.menuPrice)} \xB7 \u6536\u5165: ${escapeHtml(row.revenue)} \xB7 \u5229\u6DA6: ${escapeHtml(row.profit)}</div>
-    <div>COGS: ${escapeHtml(row.cogs)} \xB7 \u5DE5\u8D44: ${escapeHtml(row.wages)}</div>
+    <div>\u72B6\u6001: ${escapeHtml(row.status)} \xB7 \u8BC4\u5206: ${escapeHtml(row.rating)} \xB7 \u4E0A\u5EA7\u7387: ${escapeHtml(row.occupancy)}</div>
+    <div>\u83DC\u5355\u4EF7: ${escapeHtml(row.menuPrice)} \xB7 \u6536\u5165: ${escapeHtml(row.revenue)} \xB7 \u5229\u6DA6: ${escapeHtml(row.profit)} \xB7 \u5229\u6DA6\u7387: ${escapeHtml(row.profitMargin)}</div>
+    <div>\u83DC\u54C1\u6210\u672C: ${escapeHtml(row.cogs)} \xB7 \u5DE5\u8D44: ${escapeHtml(row.wages)} \xB7 \u603B\u6210\u672C: ${escapeHtml(row.totalCost)}</div>
     ${row.review ? `<p>${escapeHtml(row.review)}</p>` : ""}
   `;
+  }
+  function badgeClass(status) {
+    if (status === "\u672A\u7ED3\u7B97") return "sc-rt-pending";
+    if (status === "\u4E8F\u635F") return "sc-rt-loss";
+    return "sc-rt-profit";
   }
   function makeDraggable(toggle, panel, onDrag) {
     let moved = false;
@@ -600,11 +743,17 @@
     .sc-rt-status,.sc-rt-meta{padding:0 12px 10px;color:#4b5563}
     .sc-rt-error{color:#b91c1c}
     .sc-rt-meta p{margin:8px 0 0;line-height:1.4}
+    .sc-rt-summary{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+    .sc-rt-summary span{padding:3px 7px;background:#f3f4f6;border-radius:999px}
     .sc-rt-body table{width:100%;border-collapse:collapse}
     .sc-rt-body th,.sc-rt-body td{padding:7px 8px;border-top:1px solid #e5e7eb;text-align:left;vertical-align:top}
     .sc-rt-body th{font-weight:700;background:#f9fafb}
     .sc-rt-run{cursor:pointer}
     .sc-rt-run:hover{background:#f3f4f6}
+    .sc-rt-badge{display:inline-block;padding:2px 6px;border-radius:999px;font-size:12px}
+    .sc-rt-profit{background:#dcfce7;color:#166534}
+    .sc-rt-loss{background:#fee2e2;color:#991b1b}
+    .sc-rt-pending{background:#fef3c7;color:#92400e}
     .sc-rt-detail{padding:10px 12px;border-top:1px solid #e5e7eb;color:#374151}
     .sc-rt-detail p{margin:6px 0 0}
     .sc-rt-highlight{outline:3px solid #f59e0b;outline-offset:3px;transition:outline-color .2s}

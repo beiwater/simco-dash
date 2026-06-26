@@ -1,7 +1,7 @@
 import { collectRestaurantData } from "./api.js";
 import { downloadJson } from "./download.js";
 import { currentBuildingId, findInlineMount, scrollToHistoricalRun } from "./page.js";
-import { previewRuns } from "./runs.js";
+import { formatMoney, formatPercent, previewRuns, runSummary } from "./runs.js";
 
 const rootId = "sc-restaurant-tool";
 const inlineId = "sc-restaurant-tool-inline";
@@ -144,23 +144,23 @@ function renderPreview(body, status, data) {
   }
   body.innerHTML = `
     <div class="sc-rt-meta">
-      <div>Runs: ${runs.length}</div>
+      ${renderRunSummary(runs)}
       ${skipped ? `<div>跳过: ${escapeHtml(skipped)}</div>` : ""}
       ${errors ? `<div class="sc-rt-error">错误: ${escapeHtml(errors)}</div>` : ""}
       ${data.targetRestaurant ? `<p>${escapeHtml(data.targetRestaurant.name)} · size ${escapeHtml(data.targetRestaurant.size)} · menu ${escapeHtml(data.targetRestaurant.menuPrice)}</p>` : ""}
     </div>
     <table>
-      <thead><tr><th>时间</th><th>评分</th><th>上座</th><th>菜单</th><th>成本</th><th>收入</th><th>利润</th></tr></thead>
+      <thead><tr><th>时间</th><th>状态</th><th>评分</th><th>上座</th><th>菜单</th><th>COGS</th><th>工资</th><th>总成本</th><th>收入</th><th>利润</th><th>利润率</th></tr></thead>
       <tbody>
         ${
           rows.length
             ? rows
                 .map(
                   (row) =>
-                    `<tr class="sc-rt-run" data-run="${row.index}"><td>${escapeHtml(row.datetime)}</td><td>${escapeHtml(row.rating)}</td><td>${escapeHtml(row.occupancy)}</td><td>${escapeHtml(row.menuPrice)}</td><td>${escapeHtml(row.cogs || row.wages)}</td><td>${escapeHtml(row.revenue)}</td><td>${escapeHtml(row.profit)}</td></tr>`,
+                    `<tr class="sc-rt-run" data-run="${row.index}"><td title="${escapeHtml(row.fullDatetime)}">${escapeHtml(row.datetime)}</td><td><span class="sc-rt-badge ${badgeClass(row.status)}">${escapeHtml(row.status)}</span></td><td>${escapeHtml(row.rating)}</td><td>${escapeHtml(row.occupancy)}</td><td>${escapeHtml(row.menuPrice)}</td><td>${escapeHtml(row.cogs)}</td><td>${escapeHtml(row.wages)}</td><td>${escapeHtml(row.totalCost)}</td><td>${escapeHtml(row.revenue)}</td><td>${escapeHtml(row.profit)}</td><td>${escapeHtml(row.profitMargin)}</td></tr>`,
                 )
                 .join("")
-            : `<tr><td colspan="7">没有 restaurant runs 数据</td></tr>`
+            : `<tr><td colspan="11">没有 restaurant runs 数据</td></tr>`
         }
       </tbody>
     </table>
@@ -179,15 +179,29 @@ function renderRestaurantList(data, skipped, errors) {
       ${errors ? `<div class="sc-rt-error">错误: ${escapeHtml(errors)}</div>` : ""}
     </div>
     <table>
-      <thead><tr><th>ID</th><th>名称</th><th>规模</th><th>类型</th><th>评分</th><th>菜单</th><th>上座</th></tr></thead>
+      <thead><tr><th>ID</th><th>名称</th><th>规模</th><th>类型</th><th>评分</th><th>菜单</th><th>上座</th><th>开门</th><th>上一轮利润</th></tr></thead>
       <tbody>
         ${
           data.restaurants.length
-            ? data.restaurants.map((restaurant) => `<tr><td>${escapeHtml(restaurant.buildingId)}</td><td>${escapeHtml(restaurant.name)}</td><td>${escapeHtml(restaurant.size)}</td><td>${restaurant.isLuxury ? "豪华" : "经济"}</td><td>${escapeHtml(restaurant.rating)}</td><td>${escapeHtml(restaurant.menuPrice)}</td><td>${escapeHtml(restaurant.occupancy)}</td></tr>`).join("")
-            : `<tr><td colspan="7">没有餐厅数据</td></tr>`
+            ? data.restaurants.map((restaurant) => `<tr><td>${escapeHtml(restaurant.buildingId)}</td><td>${escapeHtml(restaurant.name)}</td><td>${escapeHtml(restaurant.size)}</td><td>${restaurant.isLuxury ? "豪华" : "经济"}</td><td>${escapeHtml(restaurant.rating)}</td><td>${escapeHtml(restaurant.menuPrice)}</td><td>${escapeHtml(formatPercent(restaurant.occupancy))}</td><td>${restaurant.openState?.restaurantOpen ? "营业中" : "--"}</td><td>${escapeHtml(formatMoney(restaurant.latestRun?.profit))}</td></tr>`).join("")
+            : `<tr><td colspan="9">没有餐厅数据</td></tr>`
         }
       </tbody>
     </table>
+  `;
+}
+
+function renderRunSummary(runs) {
+  const summary = runSummary(runs);
+  return `
+    <div class="sc-rt-summary">
+      <span>最近 ${summary.count} 次</span>
+      <span>平均上座 ${formatPercent(summary.averageOccupancy)}</span>
+      <span>平均利润 ${formatMoney(summary.averageProfit)}</span>
+      <span>最好 ${formatMoney(summary.bestProfit)}</span>
+      <span>最差 ${formatMoney(summary.worstProfit)}</span>
+      <span>${summary.currentStatus}</span>
+    </div>
   `;
 }
 
@@ -196,10 +210,17 @@ function showRunDetail(body, row) {
   const moved = scrollToHistoricalRun(row.raw);
   detail.innerHTML = `
     <div><strong>${escapeHtml(row.datetime || "已选择")}</strong>${moved ? " · 已定位历史区域" : ""}</div>
-    <div>菜单价: ${escapeHtml(row.menuPrice)} · 收入: ${escapeHtml(row.revenue)} · 利润: ${escapeHtml(row.profit)}</div>
-    <div>COGS: ${escapeHtml(row.cogs)} · 工资: ${escapeHtml(row.wages)}</div>
+    <div>状态: ${escapeHtml(row.status)} · 评分: ${escapeHtml(row.rating)} · 上座率: ${escapeHtml(row.occupancy)}</div>
+    <div>菜单价: ${escapeHtml(row.menuPrice)} · 收入: ${escapeHtml(row.revenue)} · 利润: ${escapeHtml(row.profit)} · 利润率: ${escapeHtml(row.profitMargin)}</div>
+    <div>菜品成本: ${escapeHtml(row.cogs)} · 工资: ${escapeHtml(row.wages)} · 总成本: ${escapeHtml(row.totalCost)}</div>
     ${row.review ? `<p>${escapeHtml(row.review)}</p>` : ""}
   `;
+}
+
+function badgeClass(status) {
+  if (status === "未结算") return "sc-rt-pending";
+  if (status === "亏损") return "sc-rt-loss";
+  return "sc-rt-profit";
 }
 
 function makeDraggable(toggle, panel, onDrag) {
@@ -260,11 +281,17 @@ function addStyles() {
     .sc-rt-status,.sc-rt-meta{padding:0 12px 10px;color:#4b5563}
     .sc-rt-error{color:#b91c1c}
     .sc-rt-meta p{margin:8px 0 0;line-height:1.4}
+    .sc-rt-summary{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+    .sc-rt-summary span{padding:3px 7px;background:#f3f4f6;border-radius:999px}
     .sc-rt-body table{width:100%;border-collapse:collapse}
     .sc-rt-body th,.sc-rt-body td{padding:7px 8px;border-top:1px solid #e5e7eb;text-align:left;vertical-align:top}
     .sc-rt-body th{font-weight:700;background:#f9fafb}
     .sc-rt-run{cursor:pointer}
     .sc-rt-run:hover{background:#f3f4f6}
+    .sc-rt-badge{display:inline-block;padding:2px 6px;border-radius:999px;font-size:12px}
+    .sc-rt-profit{background:#dcfce7;color:#166534}
+    .sc-rt-loss{background:#fee2e2;color:#991b1b}
+    .sc-rt-pending{background:#fef3c7;color:#92400e}
     .sc-rt-detail{padding:10px 12px;border-top:1px solid #e5e7eb;color:#374151}
     .sc-rt-detail p{margin:6px 0 0}
     .sc-rt-highlight{outline:3px solid #f59e0b;outline-offset:3px;transition:outline-color .2s}
