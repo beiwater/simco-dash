@@ -1,7 +1,7 @@
 import { capturedSnapshot, waitForCapture } from "./capture.js";
 import { cleanRestaurantExport, restaurantBuildings } from "./clean.js";
 import { currentBuildingId, readPageSnapshot } from "./page.js";
-import { menuPresets } from "./presets.js";
+import { menuHistory, menuPresets, saveMenuHistory } from "./presets.js";
 
 export async function getJson(path, errors) {
   let response;
@@ -66,7 +66,11 @@ export async function collectRestaurantData(options = {}) {
     skipped,
   };
 
-  return cleanRestaurantExport(raw, options.debug);
+  const clean = cleanRestaurantExport(raw, options.debug);
+  const history = buildingId && options.saveMenuHistory
+    ? saveMenuHistory(clean.targetRestaurant, clean.latestRun)
+    : menuHistory(buildingId);
+  return buildingId ? { ...clean, menuHistory: history } : clean;
 }
 
 async function fetchAllRestaurantRuns(buildings, capturedRuns = {}, errors) {

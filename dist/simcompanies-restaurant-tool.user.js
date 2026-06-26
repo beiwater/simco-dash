@@ -461,6 +461,8 @@
 
   // src/presets.js
   var KEY = "scRestaurantMenuPresets";
+  var HISTORY_PREFIX = "scRestaurantMenuHistory:";
+  var HISTORY_LIMIT = 500;
   function menuPresets() {
     try {
       return JSON.parse(localStorage.getItem(KEY) || "[]");
@@ -488,6 +490,40 @@
   }
   function deleteMenuPreset(id) {
     localStorage.setItem(KEY, JSON.stringify(menuPresets().filter((preset) => preset.id !== id)));
+  }
+  function menuHistory(buildingId) {
+    if (!buildingId) return [];
+    try {
+      return JSON.parse(localStorage.getItem(historyKey(buildingId)) || "[]");
+    } catch (_) {
+      return [];
+    }
+  }
+  function saveMenuHistory(restaurant, latestRun = null) {
+    if (!(restaurant == null ? void 0 : restaurant.buildingId) || !(restaurant == null ? void 0 : restaurant.menu)) return [];
+    const entry = {
+      id: historyEntryId(restaurant, latestRun),
+      savedAtUtc: (/* @__PURE__ */ new Date()).toISOString(),
+      buildingId: restaurant.buildingId,
+      size: restaurant.size,
+      isLuxury: restaurant.isLuxury,
+      rating: restaurant.rating,
+      occupancy: restaurant.occupancy,
+      menuPrice: restaurant.menuPrice,
+      goodService: restaurant.goodService,
+      keepOpen: restaurant.keepOpen,
+      menu: JSON.parse(JSON.stringify(restaurant.menu)),
+      latestRun: latestRun ? JSON.parse(JSON.stringify(latestRun)) : null
+    };
+    const next = [entry, ...menuHistory(restaurant.buildingId).filter((item) => item.id !== entry.id)].sort((a, b) => String(b.savedAtUtc).localeCompare(String(a.savedAtUtc))).slice(0, HISTORY_LIMIT);
+    localStorage.setItem(historyKey(restaurant.buildingId), JSON.stringify(next));
+    return next;
+  }
+  function historyKey(buildingId) {
+    return `${HISTORY_PREFIX}${buildingId}`;
+  }
+  function historyEntryId(restaurant, latestRun) {
+    return `${(latestRun == null ? void 0 : latestRun.datetime) || "no-run"}:${JSON.stringify(restaurant.menu)}:${restaurant.menuPrice}`;
   }
 
   // src/api.js
@@ -541,7 +577,9 @@
       errors: errors.filter((error) => !isRecoveredError(error, finalBuildings, finalRestaurantRuns)),
       skipped
     };
-    return cleanRestaurantExport(raw, options.debug);
+    const clean = cleanRestaurantExport(raw, options.debug);
+    const history2 = buildingId && options.saveMenuHistory ? saveMenuHistory(clean.targetRestaurant, clean.latestRun) : menuHistory(buildingId);
+    return buildingId ? __spreadProps(__spreadValues({}, clean), { menuHistory: history2 }) : clean;
   }
   async function fetchAllRestaurantRuns(buildings, capturedRuns = {}, errors) {
     const result = __spreadValues({}, capturedRuns);
@@ -603,6 +641,7 @@
   var rootId = "sc-restaurant-tool";
   var inlineId = "sc-restaurant-tool-inline";
   var floatingPositionKey = "scRestaurantToolFloatingPosition";
+  var autoHistoryKey = "scRestaurantAutoMenuHistory";
   var floatingMargin = 8;
   var panelGap = 10;
   function mountRestaurantTool() {
@@ -623,6 +662,7 @@
       <div class="sc-rt-actions">
         <button class="sc-rt-refresh" type="button">\u5237\u65B0\u9884\u89C8</button>
         <button class="sc-rt-download" type="button">\u4E0B\u8F7D JSON</button>
+        <button class="sc-rt-auto-history" type="button" aria-pressed="false"></button>
         <label class="sc-rt-debug"><input class="sc-rt-debug-input" type="checkbox"> debug</label>
       </div>
       <div class="sc-rt-status">\u5C1A\u672A\u5237\u65B0</div>
@@ -639,18 +679,20 @@
     const status = root.querySelector(".sc-rt-status");
     const body = root.querySelector(".sc-rt-body");
     const debug = root.querySelector(".sc-rt-debug-input");
+    const autoHistory = root.querySelector(".sc-rt-auto-history");
     let latest = null;
+    bindAutoHistory(autoHistory);
     restoreFloatingPosition(toggle);
     positionPanelNearToggle(toggle, panel);
     close.addEventListener("click", () => {
       panel.hidden = true;
     });
     refresh.addEventListener("click", async () => {
-      latest = await withBusy(refresh, status, "\u5237\u65B0\u4E2D...", () => collectRestaurantData({ debug: debug.checked }));
+      latest = await withBusy(refresh, status, "\u5237\u65B0\u4E2D...", () => collectRestaurantData({ debug: debug.checked, saveMenuHistory: isAutoHistoryOn() }));
       renderPreview(body, status, latest);
     });
     download.addEventListener("click", async () => {
-      latest || (latest = await withBusy(download, status, "\u4E0B\u8F7D\u524D\u5237\u65B0\u4E2D...", () => collectRestaurantData({ debug: debug.checked })));
+      latest || (latest = await withBusy(download, status, "\u4E0B\u8F7D\u524D\u5237\u65B0\u4E2D...", () => collectRestaurantData({ debug: debug.checked, saveMenuHistory: isAutoHistoryOn() })));
       downloadJson(latest);
       status.textContent = "\u5DF2\u4E0B\u8F7D JSON";
     });
@@ -683,6 +725,7 @@
     <div class="sc-rt-actions">
       <button class="sc-rt-refresh" type="button">\u5237\u65B0\u9884\u89C8</button>
       <button class="sc-rt-download" type="button">\u4E0B\u8F7D JSON</button>
+      <button class="sc-rt-auto-history" type="button" aria-pressed="false"></button>
       <label class="sc-rt-debug"><input class="sc-rt-debug-input" type="checkbox"> debug</label>
     </div>
     <div class="sc-rt-status">\u5EFA\u7B51 ${currentBuildingId(location.pathname)} \xB7 \u7B49\u5F85\u5237\u65B0</div>
@@ -699,13 +742,15 @@
     const status = root.querySelector(".sc-rt-status");
     const body = root.querySelector(".sc-rt-body");
     const debug = root.querySelector(".sc-rt-debug-input");
+    const autoHistory = root.querySelector(".sc-rt-auto-history");
     let latest = null;
+    bindAutoHistory(autoHistory);
     refresh.addEventListener("click", async () => {
-      latest = await withBusy(refresh, status, "\u5237\u65B0\u4E2D...", () => collectRestaurantData({ debug: debug.checked }));
+      latest = await withBusy(refresh, status, "\u5237\u65B0\u4E2D...", () => collectRestaurantData({ debug: debug.checked, saveMenuHistory: isAutoHistoryOn() }));
       renderPreview(body, status, latest);
     });
     download.addEventListener("click", async () => {
-      latest || (latest = await withBusy(download, status, "\u4E0B\u8F7D\u524D\u5237\u65B0\u4E2D...", () => collectRestaurantData({ debug: debug.checked })));
+      latest || (latest = await withBusy(download, status, "\u4E0B\u8F7D\u524D\u5237\u65B0\u4E2D...", () => collectRestaurantData({ debug: debug.checked, saveMenuHistory: isAutoHistoryOn() })));
       downloadJson(latest);
       status.textContent = "\u5DF2\u4E0B\u8F7D JSON";
     });
@@ -741,14 +786,14 @@
     </div>
     ${renderCurrentMenu(data.targetRestaurant)}
     ${renderPresetPanel(data)}
-    <table>
+    <div class="sc-rt-table-wrap"><table>
       <thead><tr><th>\u65F6\u95F4</th><th>\u72B6\u6001</th><th>\u8BC4\u5206</th><th>\u4E0A\u5EA7</th><th>\u83DC\u5355</th><th>COGS</th><th>\u5DE5\u8D44</th><th>\u603B\u6210\u672C</th><th>\u6536\u5165</th><th>\u5229\u6DA6</th><th>\u5229\u6DA6\u7387</th></tr></thead>
       <tbody>
         ${rows.length ? rows.map(
       (row) => `<tr class="sc-rt-run" data-run="${row.index}"><td title="${escapeHtml(row.fullDatetime)}">${escapeHtml(row.datetime)}</td><td><span class="sc-rt-badge ${badgeClass(row.status)}">${escapeHtml(row.status)}</span></td><td>${escapeHtml(row.rating)}</td><td>${escapeHtml(row.occupancy)}</td><td>${escapeHtml(row.menuPrice)}</td><td>${escapeHtml(row.cogs)}</td><td>${escapeHtml(row.wages)}</td><td>${escapeHtml(row.totalCost)}</td><td>${escapeHtml(row.revenue)}</td><td>${escapeHtml(row.profit)}</td><td>${escapeHtml(row.profitMargin)}</td></tr>`
     ).join("") : `<tr><td colspan="11">\u6CA1\u6709 restaurant runs \u6570\u636E</td></tr>`}
       </tbody>
-    </table>
+    </table></div>
     <div class="sc-rt-detail"></div>
   `;
     body.querySelectorAll(".sc-rt-run").forEach((row) => {
@@ -763,7 +808,7 @@
       ${skipped ? `<div>\u8DF3\u8FC7: ${escapeHtml(skipped)}</div>` : ""}
       ${errors ? `<div class="sc-rt-error">\u9519\u8BEF: ${escapeHtml(errors)}</div>` : ""}
     </div>
-    <table>
+    <div class="sc-rt-table-wrap"><table>
       <thead><tr><th>ID</th><th>\u540D\u79F0</th><th>\u89C4\u6A21</th><th>\u7C7B\u578B</th><th>\u8BC4\u5206</th><th>\u83DC\u5355</th><th>\u4E0A\u5EA7</th><th>\u5F00\u95E8</th><th>\u4E0A\u4E00\u8F6E\u5229\u6DA6</th></tr></thead>
       <tbody>
         ${data.restaurants.length ? data.restaurants.map((restaurant) => {
@@ -771,7 +816,7 @@
       return `<tr><td>${escapeHtml(restaurant.buildingId)}</td><td>${escapeHtml(restaurant.name)}</td><td>${escapeHtml(restaurant.size)}</td><td>${restaurant.isLuxury ? "\u8C6A\u534E" : "\u7ECF\u6D4E"}</td><td>${escapeHtml(restaurant.rating)}</td><td>${escapeHtml(restaurant.menuPrice)}</td><td>${escapeHtml(formatPercent(restaurant.occupancy))}</td><td>${((_a = restaurant.openState) == null ? void 0 : _a.restaurantOpen) ? "\u8425\u4E1A\u4E2D" : "--"}</td><td>${escapeHtml(formatMoney((_b = restaurant.latestRun) == null ? void 0 : _b.profit))}</td></tr>`;
     }).join("") : `<tr><td colspan="9">\u6CA1\u6709\u9910\u5385\u6570\u636E</td></tr>`}
       </tbody>
-    </table>
+    </table></div>
   `;
   }
   function renderPresetPanel(data) {
@@ -780,12 +825,31 @@
     return `
     <div class="sc-rt-presets">
       <input class="sc-rt-preset-name" placeholder="\u9884\u8BBE\u540D">
-      <button class="sc-rt-save-preset" type="button">\u4FDD\u5B58\u5F53\u524D\u83DC\u5355</button>
+      <button class="sc-rt-save-preset" type="button">\u624B\u52A8\u4FDD\u5B58\u9884\u8BBE</button>
       <select class="sc-rt-preset-select"><option value="">\u9009\u62E9\u9884\u8BBE</option>${options}</select>
       <button class="sc-rt-delete-preset" type="button">\u5220\u9664</button>
       <div class="sc-rt-preset-detail"></div>
     </div>
   `;
+  }
+  function bindAutoHistory(button) {
+    if (!button) return;
+    const render = () => {
+      const on = isAutoHistoryOn();
+      button.textContent = on ? "\u81EA\u52A8\u8BB0\u5F55: \u5F00" : "\u81EA\u52A8\u8BB0\u5F55: \u5173";
+      button.setAttribute("aria-pressed", String(on));
+    };
+    button.addEventListener("click", () => {
+      localStorage.setItem(autoHistoryKey, isAutoHistoryOn() ? "0" : "1");
+      document.querySelectorAll(".sc-rt-auto-history").forEach((item) => {
+        item.textContent = localStorage.getItem(autoHistoryKey) === "1" ? "\u81EA\u52A8\u8BB0\u5F55: \u5F00" : "\u81EA\u52A8\u8BB0\u5F55: \u5173";
+        item.setAttribute("aria-pressed", String(localStorage.getItem(autoHistoryKey) === "1"));
+      });
+    });
+    render();
+  }
+  function isAutoHistoryOn() {
+    return localStorage.getItem(autoHistoryKey) === "1";
   }
   function bindPresetPanel(body, data) {
     const save = body.querySelector(".sc-rt-save-preset");
@@ -991,9 +1055,10 @@
     .sc-rt-inline{margin:0 0 12px;background:#fff;color:#1f2937;border:1px solid #d1d5db;border-radius:8px;box-shadow:0 2px 10px rgba(0,0,0,.12);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-size:13px}
     .sc-rt-panel header,.sc-rt-inline header{display:flex;align-items:center;justify-content:space-between;padding:10px 12px;border-bottom:1px solid #e5e7eb;background:#f8fafc}
     .sc-rt-close{border:0;background:transparent;font-size:16px;cursor:pointer;color:#6b7280}
-    .sc-rt-actions{display:flex;gap:8px;padding:10px 12px}
+    .sc-rt-actions{display:flex;flex-wrap:wrap;gap:8px;padding:10px 12px}
     .sc-rt-debug{display:flex;align-items:center;gap:4px;color:#6b7280;font-size:12px}
     .sc-rt-actions button{padding:7px 10px;border:1px solid #cbd5e1;border-radius:6px;background:#f8fafc;cursor:pointer}
+    .sc-rt-actions button[aria-pressed="true"]{background:#dcfce7;border-color:#86efac;color:#166534}
     .sc-rt-actions button:disabled{opacity:.6;cursor:default}
     .sc-rt-status,.sc-rt-meta{padding:0 12px 10px;color:#4b5563}
     .sc-rt-error{color:#b91c1c}
@@ -1010,9 +1075,9 @@
     .sc-rt-q{color:#6366f1;font-weight:600}
     .sc-rt-menu-group b{display:block;font-weight:650}
     .sc-rt-empty{color:#6b7280}
-    @media (max-width:640px){.sc-rt-menu-grid{grid-template-columns:1fr}.sc-rt-menu-head{display:block}}
     .sc-rt-summary{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
     .sc-rt-summary span{padding:3px 7px;background:#f3f4f6;border-radius:999px}
+    .sc-rt-table-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
     .sc-rt-body table{width:100%;border-collapse:collapse}
     .sc-rt-body th,.sc-rt-body td{padding:7px 8px;border-top:1px solid #e5e7eb;text-align:left;vertical-align:top}
     .sc-rt-body th{font-weight:700;background:#f9fafb}
@@ -1025,6 +1090,17 @@
     .sc-rt-detail{padding:10px 12px;border-top:1px solid #e5e7eb;color:#374151}
     .sc-rt-detail p{margin:6px 0 0}
     .sc-rt-highlight{outline:3px solid #f59e0b;outline-offset:3px;transition:outline-color .2s}
+    @media (max-width:640px){
+      .sc-rt-panel{left:8px!important;right:8px!important;top:auto!important;bottom:8px!important;width:auto;max-height:calc(100vh - 84px)}
+      .sc-rt-inline{font-size:12px}
+      .sc-rt-actions button,.sc-rt-debug{flex:1 1 calc(50% - 8px);justify-content:center}
+      .sc-rt-presets input,.sc-rt-presets select,.sc-rt-presets button{flex:1 1 100%;min-width:0}
+      .sc-rt-menu{margin:0 8px 10px;padding:8px}
+      .sc-rt-menu-grid{grid-template-columns:1fr}
+      .sc-rt-menu-head{display:block}
+      .sc-rt-body table{min-width:760px}
+      .sc-rt-body th,.sc-rt-body td{padding:6px}
+    }
   `;
     document.head.appendChild(style);
   }

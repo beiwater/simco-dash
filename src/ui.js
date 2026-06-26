@@ -8,6 +8,7 @@ import { formatMoney, formatPercent, previewRuns, runSummary } from "./runs.js";
 const rootId = "sc-restaurant-tool";
 const inlineId = "sc-restaurant-tool-inline";
 const floatingPositionKey = "scRestaurantToolFloatingPosition";
+const autoHistoryKey = "scRestaurantAutoMenuHistory";
 const floatingMargin = 8;
 const panelGap = 10;
 
@@ -31,6 +32,7 @@ export function mountRestaurantTool() {
       <div class="sc-rt-actions">
         <button class="sc-rt-refresh" type="button">刷新预览</button>
         <button class="sc-rt-download" type="button">下载 JSON</button>
+        <button class="sc-rt-auto-history" type="button" aria-pressed="false"></button>
         <label class="sc-rt-debug"><input class="sc-rt-debug-input" type="checkbox"> debug</label>
       </div>
       <div class="sc-rt-status">尚未刷新</div>
@@ -48,19 +50,21 @@ export function mountRestaurantTool() {
   const status = root.querySelector(".sc-rt-status");
   const body = root.querySelector(".sc-rt-body");
   const debug = root.querySelector(".sc-rt-debug-input");
+  const autoHistory = root.querySelector(".sc-rt-auto-history");
   let latest = null;
 
+  bindAutoHistory(autoHistory);
   restoreFloatingPosition(toggle);
   positionPanelNearToggle(toggle, panel);
   close.addEventListener("click", () => {
     panel.hidden = true;
   });
   refresh.addEventListener("click", async () => {
-    latest = await withBusy(refresh, status, "刷新中...", () => collectRestaurantData({ debug: debug.checked }));
+    latest = await withBusy(refresh, status, "刷新中...", () => collectRestaurantData({ debug: debug.checked, saveMenuHistory: isAutoHistoryOn() }));
     renderPreview(body, status, latest);
   });
   download.addEventListener("click", async () => {
-    latest ||= await withBusy(download, status, "下载前刷新中...", () => collectRestaurantData({ debug: debug.checked }));
+    latest ||= await withBusy(download, status, "下载前刷新中...", () => collectRestaurantData({ debug: debug.checked, saveMenuHistory: isAutoHistoryOn() }));
     downloadJson(latest);
     status.textContent = "已下载 JSON";
   });
@@ -95,6 +99,7 @@ function mountInlinePanel() {
     <div class="sc-rt-actions">
       <button class="sc-rt-refresh" type="button">刷新预览</button>
       <button class="sc-rt-download" type="button">下载 JSON</button>
+      <button class="sc-rt-auto-history" type="button" aria-pressed="false"></button>
       <label class="sc-rt-debug"><input class="sc-rt-debug-input" type="checkbox"> debug</label>
     </div>
     <div class="sc-rt-status">建筑 ${currentBuildingId(location.pathname)} · 等待刷新</div>
@@ -113,14 +118,16 @@ function bindTool(root) {
   const status = root.querySelector(".sc-rt-status");
   const body = root.querySelector(".sc-rt-body");
   const debug = root.querySelector(".sc-rt-debug-input");
+  const autoHistory = root.querySelector(".sc-rt-auto-history");
   let latest = null;
 
+  bindAutoHistory(autoHistory);
   refresh.addEventListener("click", async () => {
-    latest = await withBusy(refresh, status, "刷新中...", () => collectRestaurantData({ debug: debug.checked }));
+    latest = await withBusy(refresh, status, "刷新中...", () => collectRestaurantData({ debug: debug.checked, saveMenuHistory: isAutoHistoryOn() }));
     renderPreview(body, status, latest);
   });
   download.addEventListener("click", async () => {
-    latest ||= await withBusy(download, status, "下载前刷新中...", () => collectRestaurantData({ debug: debug.checked }));
+    latest ||= await withBusy(download, status, "下载前刷新中...", () => collectRestaurantData({ debug: debug.checked, saveMenuHistory: isAutoHistoryOn() }));
     downloadJson(latest);
     status.textContent = "已下载 JSON";
   });
@@ -158,7 +165,7 @@ function renderPreview(body, status, data) {
     </div>
     ${renderCurrentMenu(data.targetRestaurant)}
     ${renderPresetPanel(data)}
-    <table>
+    <div class="sc-rt-table-wrap"><table>
       <thead><tr><th>时间</th><th>状态</th><th>评分</th><th>上座</th><th>菜单</th><th>COGS</th><th>工资</th><th>总成本</th><th>收入</th><th>利润</th><th>利润率</th></tr></thead>
       <tbody>
         ${
@@ -172,7 +179,7 @@ function renderPreview(body, status, data) {
             : `<tr><td colspan="11">没有 restaurant runs 数据</td></tr>`
         }
       </tbody>
-    </table>
+    </table></div>
     <div class="sc-rt-detail"></div>
   `;
   body.querySelectorAll(".sc-rt-run").forEach((row) => {
@@ -188,7 +195,7 @@ function renderRestaurantList(data, skipped, errors) {
       ${skipped ? `<div>跳过: ${escapeHtml(skipped)}</div>` : ""}
       ${errors ? `<div class="sc-rt-error">错误: ${escapeHtml(errors)}</div>` : ""}
     </div>
-    <table>
+    <div class="sc-rt-table-wrap"><table>
       <thead><tr><th>ID</th><th>名称</th><th>规模</th><th>类型</th><th>评分</th><th>菜单</th><th>上座</th><th>开门</th><th>上一轮利润</th></tr></thead>
       <tbody>
         ${
@@ -197,7 +204,7 @@ function renderRestaurantList(data, skipped, errors) {
             : `<tr><td colspan="9">没有餐厅数据</td></tr>`
         }
       </tbody>
-    </table>
+    </table></div>
   `;
 }
 
@@ -209,12 +216,33 @@ function renderPresetPanel(data) {
   return `
     <div class="sc-rt-presets">
       <input class="sc-rt-preset-name" placeholder="预设名">
-      <button class="sc-rt-save-preset" type="button">保存当前菜单</button>
+      <button class="sc-rt-save-preset" type="button">手动保存预设</button>
       <select class="sc-rt-preset-select"><option value="">选择预设</option>${options}</select>
       <button class="sc-rt-delete-preset" type="button">删除</button>
       <div class="sc-rt-preset-detail"></div>
     </div>
   `;
+}
+
+function bindAutoHistory(button) {
+  if (!button) return;
+  const render = () => {
+    const on = isAutoHistoryOn();
+    button.textContent = on ? "自动记录: 开" : "自动记录: 关";
+    button.setAttribute("aria-pressed", String(on));
+  };
+  button.addEventListener("click", () => {
+    localStorage.setItem(autoHistoryKey, isAutoHistoryOn() ? "0" : "1");
+    document.querySelectorAll(".sc-rt-auto-history").forEach((item) => {
+      item.textContent = localStorage.getItem(autoHistoryKey) === "1" ? "自动记录: 开" : "自动记录: 关";
+      item.setAttribute("aria-pressed", String(localStorage.getItem(autoHistoryKey) === "1"));
+    });
+  });
+  render();
+}
+
+function isAutoHistoryOn() {
+  return localStorage.getItem(autoHistoryKey) === "1";
 }
 
 function bindPresetPanel(body, data) {
@@ -451,9 +479,10 @@ function addStyles() {
     .sc-rt-inline{margin:0 0 12px;background:#fff;color:#1f2937;border:1px solid #d1d5db;border-radius:8px;box-shadow:0 2px 10px rgba(0,0,0,.12);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-size:13px}
     .sc-rt-panel header,.sc-rt-inline header{display:flex;align-items:center;justify-content:space-between;padding:10px 12px;border-bottom:1px solid #e5e7eb;background:#f8fafc}
     .sc-rt-close{border:0;background:transparent;font-size:16px;cursor:pointer;color:#6b7280}
-    .sc-rt-actions{display:flex;gap:8px;padding:10px 12px}
+    .sc-rt-actions{display:flex;flex-wrap:wrap;gap:8px;padding:10px 12px}
     .sc-rt-debug{display:flex;align-items:center;gap:4px;color:#6b7280;font-size:12px}
     .sc-rt-actions button{padding:7px 10px;border:1px solid #cbd5e1;border-radius:6px;background:#f8fafc;cursor:pointer}
+    .sc-rt-actions button[aria-pressed="true"]{background:#dcfce7;border-color:#86efac;color:#166534}
     .sc-rt-actions button:disabled{opacity:.6;cursor:default}
     .sc-rt-status,.sc-rt-meta{padding:0 12px 10px;color:#4b5563}
     .sc-rt-error{color:#b91c1c}
@@ -470,9 +499,9 @@ function addStyles() {
     .sc-rt-q{color:#6366f1;font-weight:600}
     .sc-rt-menu-group b{display:block;font-weight:650}
     .sc-rt-empty{color:#6b7280}
-    @media (max-width:640px){.sc-rt-menu-grid{grid-template-columns:1fr}.sc-rt-menu-head{display:block}}
     .sc-rt-summary{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
     .sc-rt-summary span{padding:3px 7px;background:#f3f4f6;border-radius:999px}
+    .sc-rt-table-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
     .sc-rt-body table{width:100%;border-collapse:collapse}
     .sc-rt-body th,.sc-rt-body td{padding:7px 8px;border-top:1px solid #e5e7eb;text-align:left;vertical-align:top}
     .sc-rt-body th{font-weight:700;background:#f9fafb}
@@ -485,6 +514,17 @@ function addStyles() {
     .sc-rt-detail{padding:10px 12px;border-top:1px solid #e5e7eb;color:#374151}
     .sc-rt-detail p{margin:6px 0 0}
     .sc-rt-highlight{outline:3px solid #f59e0b;outline-offset:3px;transition:outline-color .2s}
+    @media (max-width:640px){
+      .sc-rt-panel{left:8px!important;right:8px!important;top:auto!important;bottom:8px!important;width:auto;max-height:calc(100vh - 84px)}
+      .sc-rt-inline{font-size:12px}
+      .sc-rt-actions button,.sc-rt-debug{flex:1 1 calc(50% - 8px);justify-content:center}
+      .sc-rt-presets input,.sc-rt-presets select,.sc-rt-presets button{flex:1 1 100%;min-width:0}
+      .sc-rt-menu{margin:0 8px 10px;padding:8px}
+      .sc-rt-menu-grid{grid-template-columns:1fr}
+      .sc-rt-menu-head{display:block}
+      .sc-rt-body table{min-width:760px}
+      .sc-rt-body th,.sc-rt-body td{padding:6px}
+    }
   `;
   document.head.appendChild(style);
 }
