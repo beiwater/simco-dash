@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SimCompanies Restaurant Tool
 // @namespace    https://www.simcompanies.com/
-// @version      0.1.7
+// @version      0.1.8
 // @description  Preview and download current SimCompanies restaurant API data.
 // @match        https://www.simcompanies.com/*
 // @run-at       document-start
@@ -531,6 +531,9 @@
   // src/ui.js
   var rootId = "sc-restaurant-tool";
   var inlineId = "sc-restaurant-tool-inline";
+  var floatingPositionKey = "scRestaurantToolFloatingPosition";
+  var floatingMargin = 8;
+  var panelGap = 10;
   function mountRestaurantTool() {
     addStyles();
     if (document.getElementById(rootId)) {
@@ -566,14 +569,8 @@
     const body = root.querySelector(".sc-rt-body");
     const debug = root.querySelector(".sc-rt-debug-input");
     let latest = null;
-    let dragged = false;
-    toggle.addEventListener("click", () => {
-      if (dragged) {
-        dragged = false;
-        return;
-      }
-      panel.hidden = !panel.hidden;
-    });
+    restoreFloatingPosition(toggle);
+    positionPanelNearToggle(toggle, panel);
     close.addEventListener("click", () => {
       panel.hidden = true;
     });
@@ -586,8 +583,16 @@
       downloadJson(latest);
       status.textContent = "\u5DF2\u4E0B\u8F7D JSON";
     });
-    makeDraggable(toggle, panel, () => {
-      dragged = true;
+    makeDraggable(toggle, panel, () => togglePanel(toggle, panel));
+    toggle.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter" && event.key !== " ") return;
+      event.preventDefault();
+      togglePanel(toggle, panel);
+    });
+    window.addEventListener("resize", () => {
+      clampTogglePosition(toggle);
+      positionPanelNearToggle(toggle, panel);
+      saveFloatingPosition(toggle);
     });
   }
   function mountInlinePanel() {
@@ -799,13 +804,15 @@
     if (status === "\u4E8F\u635F") return "sc-rt-loss";
     return "sc-rt-profit";
   }
-  function makeDraggable(toggle, panel, onDrag) {
+  function makeDraggable(toggle, panel, onClick) {
+    let active = false;
     let moved = false;
     let startX = 0;
     let startY = 0;
     let originX = 0;
     let originY = 0;
     toggle.addEventListener("pointerdown", (event) => {
+      active = true;
       moved = false;
       startX = event.clientX;
       startY = event.clientY;
@@ -815,20 +822,74 @@
       toggle.setPointerCapture(event.pointerId);
     });
     toggle.addEventListener("pointermove", (event) => {
-      if (!toggle.hasPointerCapture(event.pointerId)) return;
+      if (!active || !toggle.hasPointerCapture(event.pointerId)) return;
       const dx = event.clientX - startX;
       const dy = event.clientY - startY;
       if (Math.abs(dx) + Math.abs(dy) > 4) moved = true;
       if (!moved) return;
-      onDrag();
-      toggle.style.left = `${originX + dx}px`;
-      toggle.style.top = `${originY + dy}px`;
-      toggle.style.right = "auto";
-      toggle.style.bottom = "auto";
-      panel.style.right = "auto";
-      panel.style.left = `${originX + dx}px`;
-      panel.style.bottom = `${window.innerHeight - originY + 10}px`;
+      setTogglePosition(toggle, originX + dx, originY + dy);
+      positionPanelNearToggle(toggle, panel);
     });
+    const finish = (event, cancelled = false) => {
+      if (!active) return;
+      active = false;
+      if (toggle.hasPointerCapture(event.pointerId)) toggle.releasePointerCapture(event.pointerId);
+      if (moved) saveFloatingPosition(toggle);
+      else if (!cancelled) onClick();
+    };
+    toggle.addEventListener("pointerup", finish);
+    toggle.addEventListener("pointercancel", (event) => finish(event, true));
+    toggle.addEventListener("lostpointercapture", () => {
+      active = false;
+    });
+  }
+  function togglePanel(toggle, panel) {
+    panel.hidden = !panel.hidden;
+    if (!panel.hidden) positionPanelNearToggle(toggle, panel);
+  }
+  function restoreFloatingPosition(toggle) {
+    try {
+      const position = JSON.parse(localStorage.getItem(floatingPositionKey) || "null");
+      if (position && Number.isFinite(position.x) && Number.isFinite(position.y)) {
+        setTogglePosition(toggle, position.x, position.y);
+      }
+    } catch (_) {
+    }
+  }
+  function saveFloatingPosition(toggle) {
+    const rect = toggle.getBoundingClientRect();
+    try {
+      localStorage.setItem(floatingPositionKey, JSON.stringify({ x: Math.round(rect.left), y: Math.round(rect.top) }));
+    } catch (_) {
+    }
+  }
+  function clampTogglePosition(toggle) {
+    const rect = toggle.getBoundingClientRect();
+    setTogglePosition(toggle, rect.left, rect.top);
+  }
+  function setTogglePosition(toggle, x, y) {
+    const maxX = window.innerWidth - toggle.offsetWidth - floatingMargin;
+    const maxY = window.innerHeight - toggle.offsetHeight - floatingMargin;
+    toggle.style.left = `${clamp(x, floatingMargin, maxX)}px`;
+    toggle.style.top = `${clamp(y, floatingMargin, maxY)}px`;
+    toggle.style.right = "auto";
+    toggle.style.bottom = "auto";
+  }
+  function positionPanelNearToggle(toggle, panel) {
+    const toggleRect = toggle.getBoundingClientRect();
+    const panelWidth = panel.offsetWidth || Math.min(520, window.innerWidth - 36);
+    const panelHeight = panel.offsetHeight || Math.min(620, window.innerHeight - 154);
+    const opensLeft = toggleRect.left > window.innerWidth / 2;
+    const opensUp = toggleRect.top > window.innerHeight / 2;
+    const left = opensLeft ? toggleRect.left - panelWidth - panelGap : toggleRect.right + panelGap;
+    const top = opensUp ? toggleRect.top - panelHeight - panelGap : toggleRect.bottom + panelGap;
+    panel.style.left = `${clamp(left, floatingMargin, window.innerWidth - panelWidth - floatingMargin)}px`;
+    panel.style.top = `${clamp(top, floatingMargin, window.innerHeight - panelHeight - floatingMargin)}px`;
+    panel.style.right = "auto";
+    panel.style.bottom = "auto";
+  }
+  function clamp(value, min, max) {
+    return Math.min(Math.max(value, min), Math.max(min, max));
   }
   function escapeHtml(value) {
     return String(value).replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
@@ -839,11 +900,11 @@
     style.id = "sc-rt-style";
     style.textContent = `
     #sc-restaurant-tool{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-size:13px}
-    .sc-rt-toggle{position:fixed;right:18px;bottom:76px;z-index:2147483647;width:44px;height:44px;border:0;border-radius:50%;background:#1f2937;color:#fff;font-weight:700;box-shadow:0 4px 14px rgba(0,0,0,.22);cursor:pointer;opacity:.78}
+    .sc-rt-toggle{position:fixed;right:18px;bottom:76px;z-index:2147483647;width:46px;height:46px;border:1px solid rgba(255,255,255,.45);border-radius:50%;background:linear-gradient(145deg,#1f2937,#0f766e);color:#fff;font-weight:800;box-shadow:0 8px 22px rgba(15,23,42,.26);cursor:pointer;opacity:.86;touch-action:none}
     .sc-rt-toggle:hover{opacity:1}
-    .sc-rt-panel{position:fixed;right:18px;bottom:130px;z-index:2147483647;width:min(520px,calc(100vw - 36px));max-height:min(620px,calc(100vh - 154px));overflow:auto;background:#fff;color:#1f2937;border:1px solid #d1d5db;border-radius:8px;box-shadow:0 12px 32px rgba(0,0,0,.24)}
+    .sc-rt-panel{position:fixed;right:18px;bottom:130px;z-index:2147483647;width:min(540px,calc(100vw - 36px));max-height:min(640px,calc(100vh - 36px));overflow:auto;background:#fff;color:#1f2937;border:1px solid #cbd5e1;border-radius:8px;box-shadow:0 18px 44px rgba(15,23,42,.24)}
     .sc-rt-inline{margin:0 0 12px;background:#fff;color:#1f2937;border:1px solid #d1d5db;border-radius:8px;box-shadow:0 2px 10px rgba(0,0,0,.12);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-size:13px}
-    .sc-rt-panel header,.sc-rt-inline header{display:flex;align-items:center;justify-content:space-between;padding:10px 12px;border-bottom:1px solid #e5e7eb}
+    .sc-rt-panel header,.sc-rt-inline header{display:flex;align-items:center;justify-content:space-between;padding:10px 12px;border-bottom:1px solid #e5e7eb;background:#f8fafc}
     .sc-rt-close{border:0;background:transparent;font-size:16px;cursor:pointer;color:#6b7280}
     .sc-rt-actions{display:flex;gap:8px;padding:10px 12px}
     .sc-rt-debug{display:flex;align-items:center;gap:4px;color:#6b7280;font-size:12px}
