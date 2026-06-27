@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SimCompanies Restaurant Tool
 // @namespace    https://www.simcompanies.com/
-// @version      2.1.0
+// @version      2.1.1
 // @description  Preview and download current SimCompanies restaurant API data.
 // @match        https://www.simcompanies.com/*
 // @run-at       document-start
@@ -419,11 +419,7 @@
     if (restaurantPanel == null ? void 0 : restaurantPanel.parentElement) {
       return { target: restaurantPanel, method: "before" };
     }
-    const mainColumn = doc.querySelector("#page .col-md-9.col-sm-8") || doc.querySelector("#page");
-    if (mainColumn) {
-      return { target: mainColumn, method: "prepend" };
-    }
-    return { target: doc.body, method: "prepend" };
+    return null;
   }
   function currentBuildingId(pathname) {
     var _a, _b;
@@ -716,6 +712,8 @@
     }
     if ((existing == null ? void 0 : existing.dataset.path) === location.pathname && existing.isConnected) return;
     existing == null ? void 0 : existing.remove();
+    const mount = findInlineMount(document);
+    if (!mount) return;
     const card = document.createElement("section");
     card.id = inlineId;
     card.className = "sc-rt-inline";
@@ -731,7 +729,6 @@
     <div class="sc-rt-status">\u5EFA\u7B51 ${currentBuildingId(location.pathname)} \xB7 \u7B49\u5F85\u5237\u65B0</div>
     <div class="sc-rt-body"></div>
   `;
-    const mount = findInlineMount(document);
     if (mount.method === "before") mount.target.before(card);
     else mount.target.prepend(card);
     bindTool(card);

@@ -90,6 +90,9 @@ function mountInlinePanel() {
   if (existing?.dataset.path === location.pathname && existing.isConnected) return;
   existing?.remove();
 
+  const mount = findInlineMount(document);
+  if (!mount) return;
+
   const card = document.createElement("section");
   card.id = inlineId;
   card.className = "sc-rt-inline";
@@ -106,7 +109,6 @@ function mountInlinePanel() {
     <div class="sc-rt-body"></div>
   `;
 
-  const mount = findInlineMount(document);
   if (mount.method === "before") mount.target.before(card);
   else mount.target.prepend(card);
   bindTool(card);

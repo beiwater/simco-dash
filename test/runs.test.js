@@ -3,13 +3,20 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { cleanRestaurantExport } from "../src/clean.js";
 import { foodLabel } from "../src/food.js";
-import { currentBuildingId } from "../src/page.js";
+import { currentBuildingId, findInlineMount } from "../src/page.js";
 import { previewRuns, runProfit } from "../src/runs.js";
 
 test("reads building id from SimCompanies building paths", () => {
   assert.equal(currentBuildingId("/zh-cn/b/46274159/"), "46274159");
   assert.equal(currentBuildingId("/zh-cn/b/46274159"), "46274159");
   assert.equal(currentBuildingId("/zh-cn/headquarters/"), null);
+});
+
+test("waits for restaurant panel before inline mount", () => {
+  assert.equal(findInlineMount({ querySelector: () => null }), null);
+  const parentElement = {};
+  const panel = { parentElement };
+  assert.deepEqual(findInlineMount({ querySelector: () => panel }), { target: panel, method: "before" });
 });
 
 test("labels restaurant menu resources", () => {

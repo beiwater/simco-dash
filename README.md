@@ -41,6 +41,12 @@
 
 ![分析面板](screenshots/analysis-panel.png)
 *历史分析 — 运营记录、利润统计、品质快照*
+
+![手机建筑页](screenshots/mobile-building.png)
+*手机建筑页 — 餐馆页内嵌面板和浮动入口*
+
+![手机全部餐厅](screenshots/mobile-all-restaurants.png)
+*手机全部餐厅 — 小屏下的汇总表格和横向滚动*
 ---
 
 ## 功能

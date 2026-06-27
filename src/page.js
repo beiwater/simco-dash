@@ -17,12 +17,7 @@ export function findInlineMount(doc) {
     return { target: restaurantPanel, method: "before" };
   }
 
-  const mainColumn = doc.querySelector("#page .col-md-9.col-sm-8") || doc.querySelector("#page");
-  if (mainColumn) {
-    return { target: mainColumn, method: "prepend" };
-  }
-
-  return { target: doc.body, method: "prepend" };
+  return null;
 }
 
 export function currentBuildingId(pathname) {
